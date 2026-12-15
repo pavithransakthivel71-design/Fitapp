@@ -1,0 +1,9 @@
+{
+ "name": "IronFuel",
+ "short_name": "IronFuel",
+ "start_url": "/",
+ "display": "standalone",
+ "background_color": "#111215",
+ "theme_color": "#e03a2f",
+ "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

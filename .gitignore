@@ -1,0 +1,13 @@
+# Personal health data and Claude scratch files: never commit
+data/
+
+# Python
+__pycache__/
+*.pyc
+*.tmp
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,436 @@
+"""
+IronFuel - local gym, health and diet app.
+
+Runs on localhost with the Python standard library only.
+AI features call the Claude Code CLI (`claude -p`) installed on this PC,
+so they use the Claude login of this machine. Nothing else is installed.
+
+    python server.py            -> http://127.0.0.1:8765
+    python server.py --lan      -> also reachable from your phone on the same Wi-Fi
+                                   (prints a link with a private access key)
+"""
+import base64
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+
+ROOT = Path(__file__).resolve().parent
+STATIC = ROOT / "static"
+DATA_DIR = ROOT / "data"
+WORK_DIR = ROOT / "data" / "claude-work"
+DATA_FILE = DATA_DIR / "state.json"
+PORT = int(os.environ.get("IRONFUEL_PORT", "8765"))
+LAN = "--lan" in sys.argv
+ACCESS_KEY = secrets.token_urlsafe(12) if LAN else None
+CLAUDE = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude.exe")
+LOCK = threading.Lock()
+
+DATA_DIR.mkdir(exist_ok=True)
+WORK_DIR.mkdir(parents=True, exist_ok=True)
+
+# --------------------------------------------------------------------------
+# Claude skills
+# --------------------------------------------------------------------------
+
+GUARD = (
+    "You are IronFuel, a certified-strength-coach and sports-nutrition assistant inside a personal "
+    "fitness app. Be practical, specific and encouraging. Safety rules: you are not a doctor; never "
+    "diagnose; for pain, injury, chest pain, dizziness, eating-disorder signs, pregnancy, diabetes or "
+    "other medical conditions advise seeing a qualified professional. Never suggest under 1200 kcal/day "
+    "for women or 1500 kcal/day for men, nor more than ~1% bodyweight loss per week. No supplements "
+    "beyond evidence-based basics (protein, creatine, vitamin D, caffeine) and no drugs."
+)
+
+MACRO_ITEM = '{"food":str,"qty":str,"kcal":int,"p":int,"c":int,"f":int}'
+
+SKILLS = {
+    "coach": {
+        "model": "sonnet",
+        "json": False,
+        "task": (
+            "Answer the user's latest message as their personal coach. Use their profile, targets and recent "
+            "logs below. Keep it under 180 words, use short lines or '- ' bullets, end with one concrete next step. "
+            "Plain text only: no Markdown, no asterisks, no headings."
+        ),
+    },
+    "workout_plan": {
+        "model": "sonnet",
+        "json": True,
+        "task": (
+            "Design a weekly training plan for this person using the request below. Use progressive overload, "
+            "balance push/pull/legs/core, match their equipment and level, and include a warm-up note. Return JSON: "
+            '{"name":str,"summary":str,"progression":str,"days":[{"day":str,"focus":str,"warmup":str,'
+            '"exercises":[{"name":str,"sets":int,"reps":str,"rest_s":int,"notes":str}]}]}'
+        ),
+    },
+    "meal_plan": {
+        "model": "sonnet",
+        "json": True,
+        "task": (
+            "Create a one-day meal plan that hits the person's calorie and macro targets within 5%, respecting "
+            "diet type, cuisine preference and allergies. Use everyday foods with household quantities. Return JSON: "
+            '{"kcal":int,"p":int,"c":int,"f":int,"meals":[{"name":str,"time":str,"items":[' + MACRO_ITEM + "]}],"
+            '"grocery":[str],"tips":[str]}'
+        ),
+    },
+    "food_estimate": {
+        "model": "haiku",
+        "json": True,
+        "task": (
+            "Estimate calories and macros for the food the user describes. Assume typical home portions when "
+            "a quantity is missing and say so in qty. Return JSON: "
+            '{"items":[' + MACRO_ITEM + '],"total":{"kcal":int,"p":int,"c":int,"f":int},"note":str}'
+        ),
+    },
+    "photo_meal": {
+        "model": "sonnet",
+        "json": True,
+        "task": (
+            "Look at the meal photo, identify each food and estimate portion sizes, calories and macros. "
+            "Return JSON: "
+            '{"description":str,"items":[' + MACRO_ITEM + '],"total":{"kcal":int,"p":int,"c":int,"f":int},'
+            '"confidence":"low"|"medium"|"high","note":str}'
+        ),
+    },
+    "form_tips": {
+        "model": "haiku",
+        "json": True,
+        "task": (
+            "Give coaching for the exercise named below. Return JSON: "
+            '{"muscles":[str],"cues":[str],"mistakes":[str],"alternatives":[str],"safety":str}'
+            " with 3-5 items in each list."
+        ),
+    },
+    "weekly_review": {
+        "model": "sonnet",
+        "json": True,
+        "task": (
+            "Review the last 7 days of logs against the person's goal and targets. Be honest and specific, "
+            "cite numbers from the logs. Return JSON: "
+            '{"score":int (0-100),"headline":str,"wins":[str],"gaps":[str],"next_week":[str]}'
+        ),
+    },
+}
+
+
+# Which installed expert skills (fitapp/skills/<name>/SKILL.md) each feature loads.
+SKILLS_DIR = ROOT / "skills"
+USES = {
+    "coach": ["health-recovery", "nutrition-coach", "strength-coach"],
+    "workout_plan": ["strength-coach"],
+    "form_tips": ["strength-coach"],
+    "meal_plan": ["nutrition-coach"],
+    "food_estimate": ["nutrition-coach"],
+    "photo_meal": ["nutrition-coach"],
+    "weekly_review": ["health-recovery", "nutrition-coach"],
+}
+
+
+def skill_doc(name):
+    """Return (meta, body) of an installed skill, frontmatter split off."""
+    path = SKILLS_DIR / name / "SKILL.md"
+    if not path.exists():
+        return {}, ""
+    text = path.read_text(encoding="utf-8")
+    meta = {}
+    m = re.match(r"---\s*\n(.*?)\n---\s*\n", text, re.S)
+    if m:
+        for line in m.group(1).splitlines():
+            if ":" in line:
+                k, v = line.split(":", 1)
+                meta[k.strip()] = v.strip()
+        text = text[m.end():]
+    return meta, text.strip()
+
+
+def installed_skills():
+    out = []
+    for d in sorted(SKILLS_DIR.glob("*/SKILL.md")):
+        meta, body = skill_doc(d.parent.name)
+        out.append({
+            "name": meta.get("name", d.parent.name),
+            "description": meta.get("description", ""),
+            "used_by": [f for f, names in USES.items() if d.parent.name in names],
+            "lines": body.count("\n") + 1,
+        })
+    return out
+
+
+class SkillError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def summarise_state(state):
+    """Compact context for Claude: profile, targets and the last 7 days."""
+    days = state.get("days", {})
+    recent = {k: days[k] for k in sorted(days)[-7:]}
+    slim = {}
+    for d, v in recent.items():
+        meals = v.get("meals", [])
+        slim[d] = {
+            "kcal": sum(m.get("kcal", 0) for m in meals),
+            "protein": sum(m.get("p", 0) for m in meals),
+            "meals": [m.get("name") for m in meals][:8],
+            "water_ml": v.get("water", 0),
+            "sleep_h": v.get("sleep"),
+            "steps": v.get("steps"),
+            "workouts": [
+                {"name": w.get("name"), "sets_done": sum(1 for e in w.get("exercises", []) for s in e.get("sets", []) if s.get("done"))}
+                for w in v.get("workouts", [])
+            ],
+        }
+    return json.dumps(
+        {
+            "profile": state.get("profile", {}),
+            "targets": state.get("targets", {}),
+            "weights": state.get("weights", [])[-10:],
+            "last_7_days": slim,
+        },
+        ensure_ascii=False,
+    )
+
+
+def extract_json(text):
+    text = text.strip()
+    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
+    if fence:
+        text = fence.group(1).strip()
+    start = min([i for i in (text.find("{"), text.find("[")) if i >= 0], default=-1)
+    if start < 0:
+        raise SkillError("bad_output", "Claude did not return structured data. Try again.")
+    end = max(text.rfind("}"), text.rfind("]"))
+    return json.loads(text[start : end + 1])
+
+
+def run_skill(skill, payload):
+    if skill not in SKILLS:
+        raise SkillError("unknown_skill", f"Unknown skill: {skill}")
+    spec = SKILLS[skill]
+    state = load_state()
+    parts = [GUARD, ""]
+    for name in USES.get(skill, []):
+        _, body = skill_doc(name)
+        if body:
+            parts += [f"=== EXPERT SKILL: {name} (follow this playbook) ===", body, f"=== END {name} ===", ""]
+    parts += ["TASK: " + spec["task"], "", "PERSON CONTEXT (JSON):", summarise_state(state), ""]
+
+    image_path = None
+    if skill == "coach":
+        history = payload.get("messages", [])[-12:]
+        convo = "\n".join(f"{m['role'].upper()}: {m['content']}" for m in history)
+        parts += ["CONVERSATION SO FAR:", convo]
+    elif skill == "photo_meal":
+        raw = payload.get("image", "")
+        m = re.match(r"data:image/(png|jpe?g|webp|gif);base64,(.*)", raw, re.S)
+        if not m:
+            raise SkillError("bad_input", "Please choose a JPG, PNG or WebP photo.")
+        ext = "jpg" if m.group(1).startswith("jp") else m.group(1)
+        image_path = WORK_DIR / f"meal_{int(time.time()*1000)}.{ext}"
+        image_path.write_bytes(base64.b64decode(m.group(2)))
+        parts += [f"The meal photo is the file ./{image_path.name} in the current folder. Read it with the Read tool."]
+        if payload.get("note"):
+            parts += ["User note about the meal: " + str(payload["note"])[:300]]
+    else:
+        parts += ["REQUEST:", json.dumps(payload, ensure_ascii=False)]
+
+    if spec["json"]:
+        parts += ["", "Respond with ONLY the JSON object, no prose, no code fences."]
+
+    # Run the CLI as a normal user session: drop variables that a parent Claude app session sets,
+    # but keep CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) if the user set one.
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k == "CLAUDE_CODE_OAUTH_TOKEN" or not (k.startswith("CLAUDE") or k == "ANTHROPIC_BASE_URL")
+    }
+    cmd = [CLAUDE, "-p", "--output-format", "json", "--model", spec["model"], "--strict-mcp-config"]
+    if image_path:
+        cmd += ["--allowedTools", "Read"]
+    try:
+        proc = subprocess.run(
+            cmd,
+            input="\n".join(parts),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            cwd=str(WORK_DIR),
+            env=env,
+            timeout=240,
+        )
+    except FileNotFoundError:
+        raise SkillError("no_cli", "Claude CLI not found. Install Claude Code and run `claude auth login`.")
+    except subprocess.TimeoutExpired:
+        raise SkillError("timeout", "Claude took too long. Try again.")
+    finally:
+        if image_path and image_path.exists():
+            try:
+                image_path.unlink()
+            except OSError:
+                pass
+
+    try:
+        out = json.loads(proc.stdout or "{}")
+    except json.JSONDecodeError:
+        raise SkillError("cli_error", (proc.stderr or proc.stdout or "Claude CLI failed")[:400])
+    result = out.get("result") or ""
+    if out.get("is_error") or proc.returncode != 0:
+        if "authenticate" in result.lower() or "login" in result.lower():
+            raise SkillError(
+                "auth",
+                "Claude CLI login is not valid. In PowerShell run `claude auth status`; if it says loggedIn false, "
+                "run `claude auth login`, or `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN, then restart the server.",
+            )
+        if "limit" in result.lower():
+            raise SkillError("rate_limited", result[:300])
+        raise SkillError("cli_error", result[:400] or "Claude CLI failed")
+
+    if spec["json"]:
+        data = extract_json(result)
+    else:
+        data = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), result.strip())
+        data = re.sub(r"^#{1,6}\s*", "", data, flags=re.M)
+    return {"ok": True, "skill": skill, "data": data, "cost_usd": out.get("total_cost_usd")}
+
+
+# --------------------------------------------------------------------------
+# Storage
+# --------------------------------------------------------------------------
+
+def load_state():
+    with LOCK:
+        if DATA_FILE.exists():
+            try:
+                return json.loads(DATA_FILE.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                pass
+    return {}
+
+
+def save_state(state):
+    with LOCK:
+        tmp = DATA_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, DATA_FILE)
+
+
+# --------------------------------------------------------------------------
+# HTTP
+# --------------------------------------------------------------------------
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "IronFuel/1.0"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("[%s] %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
+
+    def authorised(self):
+        if not LAN:
+            return True
+        q = parse_qs(urlparse(self.path).query)
+        if q.get("key", [None])[0] == ACCESS_KEY:
+            return True
+        c = SimpleCookie(self.headers.get("Cookie", ""))
+        return "if_key" in c and c["if_key"].value == ACCESS_KEY
+
+    def send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, ensure_ascii=False)
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def read_json(self, limit=12 * 1024 * 1024):
+        n = int(self.headers.get("Content-Length", "0"))
+        if n > limit:
+            raise SkillError("too_large", "Upload is too large (max 12 MB).")
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def do_GET(self):
+        if not self.authorised():
+            return self.send(403, "Forbidden: open the link with ?key= printed by the server.", "text/plain")
+        path = urlparse(self.path).path
+        extra = {"Set-Cookie": f"if_key={ACCESS_KEY}; Path=/; HttpOnly; SameSite=Strict"} if LAN else None
+        if path in ("/", "/index.html"):
+            return self.send(200, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8", extra)
+        if path == "/manifest.webmanifest":
+            return self.send(200, (STATIC / "manifest.webmanifest").read_bytes(), "application/manifest+json")
+        if path == "/icon.svg":
+            return self.send(200, (STATIC / "icon.svg").read_bytes(), "image/svg+xml")
+        if path == "/api/state":
+            return self.send(200, load_state())
+        if path == "/api/status":
+            return self.send(200, {"claude_cli": Path(CLAUDE).exists(), "lan": LAN, "features": list(SKILLS), "skills": installed_skills()})
+        self.send(404, {"ok": False, "error": "Not found"})
+
+    def do_PUT(self):
+        if not self.authorised():
+            return self.send(403, {"ok": False, "error": "Forbidden"})
+        if urlparse(self.path).path != "/api/state":
+            return self.send(404, {"ok": False})
+        try:
+            save_state(self.read_json())
+            self.send(200, {"ok": True})
+        except Exception as e:  # noqa: BLE001
+            self.send(400, {"ok": False, "error": str(e)})
+
+    def do_POST(self):
+        if not self.authorised():
+            return self.send(403, {"ok": False, "error": "Forbidden"})
+        path = urlparse(self.path).path
+        if not path.startswith("/api/ai/"):
+            return self.send(404, {"ok": False})
+        skill = path.rsplit("/", 1)[-1]
+        try:
+            self.send(200, run_skill(skill, self.read_json()))
+        except SkillError as e:
+            self.send(200, {"ok": False, "code": e.code, "error": e.message})
+        except Exception as e:  # noqa: BLE001
+            self.send(200, {"ok": False, "code": "server", "error": str(e)[:300]})
+
+
+def lan_ip():
+    import socket
+
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+if __name__ == "__main__":
+    host = "0.0.0.0" if LAN else "127.0.0.1"
+    httpd = ThreadingHTTPServer((host, PORT), Handler)
+    print(f"IronFuel running:  http://127.0.0.1:{PORT}" + (f"/?key={ACCESS_KEY}" if LAN else ""))
+    if LAN:
+        print(f"On your phone (same Wi-Fi):  http://{lan_ip()}:{PORT}/?key={ACCESS_KEY}")
+    print(f"Claude CLI: {CLAUDE}  ({'found' if Path(CLAUDE).exists() else 'NOT FOUND'})")
+    print("Press Ctrl+C to stop.")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
