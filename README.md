@@ -53,6 +53,22 @@ IronFuel is built to run on your own PC. Do not deploy it to Vercel, Netlify, Gi
 
 To use it on your phone, run `python server.py --lan` on your PC and connect over the same Wi-Fi.
 
+## Private Claude artifact edition
+
+The same app also runs as a private Claude artifact, visible only to its owner. Open it in Claude on the web, desktop or phone:
+
+- AI features run on the owner's own Claude plan through the artifact (Claude asks once to allow it).
+- Data is saved to the owner's private area of the artifact's database, not shared with anyone.
+- Backup copies the data as text (artifacts can't download files). Restore accepts a backup file from either edition.
+
+To update it after changing the app:
+
+```
+python build_artifact.py
+```
+
+This writes `artifact/index.html` and `artifact/foods.json` from `static/` plus `artifact_layer.js` (the storage and AI layer for the artifact) and the skills. Then republish those two files to the existing artifact.
+
 ## Data
 
 Everything is stored in `data/state.json`, which git ignores. Use **Me → Backup** to download a copy. Only what an AI feature needs (your profile, targets and last 7 days of logs, or a meal photo) is sent to Claude.
