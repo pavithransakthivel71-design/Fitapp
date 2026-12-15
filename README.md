@@ -43,6 +43,16 @@ Or double-click `start.bat`. Then open http://127.0.0.1:8765.
 
 Set `IRONFUEL_PORT` to use a different port.
 
+## Hosting: local only
+
+IronFuel is built to run on your own PC. Do not deploy it to Vercel, Netlify, GitHub Pages or any other web host:
+
+- The AI features run the Claude Code CLI with the Claude login of the PC the server runs on. A web host has neither.
+- Data is saved by `server.py` to a local file. Static and serverless hosts don't run this server or keep its files.
+- A hosted URL is public, so your health data and Claude account would be open to anyone with the link.
+
+To use it on your phone, run `python server.py --lan` on your PC and connect over the same Wi-Fi.
+
 ## Data
 
 Everything is stored in `data/state.json`, which git ignores. Use **Me → Backup** to download a copy. Only what an AI feature needs (your profile, targets and last 7 days of logs, or a meal photo) is sent to Claude.
