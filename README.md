@@ -4,11 +4,11 @@ A local gym, health and diet app. It runs on your own PC at `http://127.0.0.1:87
 
 ## Features
 
-- **Today:** calories-left ring, protein, carbs, fat and water bars, a week strip, sleep and steps, and calories for the last 7 days.
+- **Today:** calories-left ring and macro bars, a week navigator for viewing or editing past days, a daily health score (calories, protein, water, steps, sleep, activity), intermittent fasting timer (12:12 to 18:6) with streaks, daily habit checklist with streaks, water, sleep and steps against your goals.
+- **Food:** a diary split into Breakfast, Lunch, Snacks and Dinner. Search a built-in database of about 160 Indian and everyday foods with serving sizes, or use favourites and recent foods. Claude can also count a described meal, a meal photo, or a scanned nutrition label (with a good / okay / limit verdict and better options). AI recipe ideas from what you have, a recipe book, and AI day meal plans with a grocery list.
 - **Train:** AI-generated weekly plans, a live workout logger with a rest timer, AI form tips, personal records, a 1RM calculator and history.
-- **Eat:** log a meal by describing it or snapping a photo (Claude counts calories and macros), or enter it manually. AI meal plans that hit your targets, with a grocery list.
-- **Coach:** a chat coach that knows your profile and recent logs, and an AI weekly review with a score, wins, gaps and next steps.
-- **Me:** targets (BMR, TDEE, macros, water), weight trend chart, profile, backup and restore.
+- **Coach:** 7- and 30-day progress reports, an AI weekly review or monthly report, and a chat coach that knows your profile and recent logs.
+- **Me:** targets (BMR, TDEE, macros, water), steps and sleep goals, weight trend chart, body measurements (waist-to-height and waist-to-hip ratios), habit editor, reminders (water, meals, weigh-in, shown while the app is open), backup and restore.
 
 ## Expert skills
 
@@ -16,7 +16,7 @@ A local gym, health and diet app. It runs on your own PC at `http://127.0.0.1:87
 
 | Skill | Used by |
 |---|---|
-| `nutrition-coach` | food estimate, meal photo, meal plan, weekly review, coach |
+| `nutrition-coach` | food estimate, meal photo, label scan, recipes, meal plan, weekly review, coach |
 | `strength-coach` | workout plan, form tips, coach |
 | `health-recovery` | weekly review, coach |
 

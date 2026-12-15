@@ -115,12 +115,35 @@ SKILLS = {
         "model": "sonnet",
         "json": True,
         "task": (
-            "Review the last 7 days of logs against the person's goal and targets. Be honest and specific, "
-            "cite numbers from the logs. Return JSON: "
+            "Review the logged period (see REQUEST.days: 7 = weekly review, 30 = monthly report) against the "
+            "person's goal and targets. Be honest and specific, cite numbers from the logs. Return JSON: "
             '{"score":int (0-100),"headline":str,"wins":[str],"gaps":[str],"next_week":[str]}'
         ),
     },
+    "recipe": {
+        "model": "sonnet",
+        "json": True,
+        "task": (
+            "Create one healthy, realistic home recipe from the request (ingredients on hand, craving, meal type, "
+            "time limit). Fit the person's diet type, cuisine, allergies and calorie targets. Give macros per serving "
+            "that add up. Return JSON: "
+            '{"name":str,"servings":int,"minutes":int,"per_serving":{"kcal":int,"p":int,"c":int,"f":int},'
+            '"ingredients":[str],"steps":[str],"why":str}'
+        ),
+    },
+    "label_scan": {
+        "model": "sonnet",
+        "json": True,
+        "task": (
+            "Read the packaged-food nutrition label or package in the photo and judge it for this person's goal. "
+            "If values are per 100 g, also work out one typical serving. Return JSON: "
+            '{"product":str,"serving":str,"per_serving":{"kcal":int,"p":int,"c":int,"f":int,"sugar":int,'
+            '"fibre":int,"sodium_mg":int},"rating":"good"|"okay"|"limit","verdict":str,"flags":[str],'
+            '"better_options":[str],"confidence":"low"|"medium"|"high"}'
+        ),
+    },
 }
+IMAGE_SKILLS = {"photo_meal", "label_scan"}
 
 
 # Which installed expert skills (fitapp/skills/<name>/SKILL.md) each feature loads.
@@ -133,6 +156,8 @@ USES = {
     "food_estimate": ["nutrition-coach"],
     "photo_meal": ["nutrition-coach"],
     "weekly_review": ["health-recovery", "nutrition-coach"],
+    "recipe": ["nutrition-coach"],
+    "label_scan": ["nutrition-coach"],
 }
 
 
@@ -173,10 +198,10 @@ class SkillError(Exception):
         self.message = message
 
 
-def summarise_state(state):
-    """Compact context for Claude: profile, targets and the last 7 days."""
+def summarise_state(state, n_days=7):
+    """Compact context for Claude: profile, targets and the last n days."""
     days = state.get("days", {})
-    recent = {k: days[k] for k in sorted(days)[-7:]}
+    recent = {k: days[k] for k in sorted(days)[-n_days:]}
     slim = {}
     for d, v in recent.items():
         meals = v.get("meals", [])
@@ -196,11 +221,28 @@ def summarise_state(state):
         {
             "profile": state.get("profile", {}),
             "targets": state.get("targets", {}),
-            "weights": state.get("weights", [])[-10:],
-            "last_7_days": slim,
-        },
+            "weights": state.get("weights", [])[-(n_days + 3):],
+            f"last_{len(slim)}_days": slim,
+        }
+        | _extras(state),
         ensure_ascii=False,
     )
+
+
+def _extras(state):
+    """Fasting, body measurements and habit adherence, when present."""
+    out = {}
+    fast = state.get("fast") or {}
+    if fast.get("history"):
+        out["recent_fasts_h"] = [round((f["end"] - f["start"]) / 3600000, 1) for f in fast["history"][-10:]]
+    if state.get("body"):
+        out["body_measurements"] = state["body"][-6:]
+    habits = state.get("habits") or {}
+    if habits.get("list"):
+        done = habits.get("done", {})
+        last = sorted(done)[-7:]
+        out["habits"] = {h["name"]: sum(1 for d in last if h["id"] in done.get(d, [])) for h in habits["list"]}
+    return out
 
 
 def extract_json(text):
@@ -225,14 +267,15 @@ def run_skill(skill, payload):
         _, body = skill_doc(name)
         if body:
             parts += [f"=== EXPERT SKILL: {name} (follow this playbook) ===", body, f"=== END {name} ===", ""]
-    parts += ["TASK: " + spec["task"], "", "PERSON CONTEXT (JSON):", summarise_state(state), ""]
+    n_days = 30 if (skill == "weekly_review" and payload.get("days") == 30) else 7
+    parts += ["TASK: " + spec["task"], "", "PERSON CONTEXT (JSON):", summarise_state(state, n_days), ""]
 
     image_path = None
     if skill == "coach":
         history = payload.get("messages", [])[-12:]
         convo = "\n".join(f"{m['role'].upper()}: {m['content']}" for m in history)
         parts += ["CONVERSATION SO FAR:", convo]
-    elif skill == "photo_meal":
+    elif skill in IMAGE_SKILLS:
         raw = payload.get("image", "")
         m = re.match(r"data:image/(png|jpe?g|webp|gif);base64,(.*)", raw, re.S)
         if not m:
@@ -240,9 +283,9 @@ def run_skill(skill, payload):
         ext = "jpg" if m.group(1).startswith("jp") else m.group(1)
         image_path = WORK_DIR / f"meal_{int(time.time()*1000)}.{ext}"
         image_path.write_bytes(base64.b64decode(m.group(2)))
-        parts += [f"The meal photo is the file ./{image_path.name} in the current folder. Read it with the Read tool."]
+        parts += [f"The photo is the file ./{image_path.name} in the current folder. Read it with the Read tool."]
         if payload.get("note"):
-            parts += ["User note about the meal: " + str(payload["note"])[:300]]
+            parts += ["User note about the photo: " + str(payload["note"])[:300]]
     else:
         parts += ["REQUEST:", json.dumps(payload, ensure_ascii=False)]
 
@@ -377,6 +420,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (STATIC / "manifest.webmanifest").read_bytes(), "application/manifest+json")
         if path == "/icon.svg":
             return self.send(200, (STATIC / "icon.svg").read_bytes(), "image/svg+xml")
+        if path == "/foods.json":
+            return self.send(200, (STATIC / "foods.json").read_bytes())
         if path == "/api/state":
             return self.send(200, load_state())
         if path == "/api/status":
