@@ -82,6 +82,14 @@ if n != 1:
 swap("go(t){tab=V[t]?t:'today';if(location.hash.slice(1)!==tab)history.replaceState(null,'','#'+tab);",
      "go(t){tab=V[t]?t:'today';try{if(location.hash.slice(1)!==tab)history.replaceState(null,'','#'+tab)}catch{}")
 
+# phone Claude app: the camera can't be opened directly from an artifact, so let the
+# phone offer its own "Take photo / Photo library" chooser through a plain file input
+swap(' capture="environment"', "", count=2)
+swap(
+    "Shown as notifications while IronFuel is open in a browser tab.",
+    "Shown inside IronFuel while it is open, on your phone or PC. The Claude app can't send phone notifications.",
+)
+
 (OUT / "index.html").write_text(html, encoding="utf-8")
 shutil.copy(ROOT / "static" / "foods.json", OUT / "foods.json")
 print(f"Built {OUT / 'index.html'} ({len(html) // 1024} KB) and foods.json")
