@@ -48,7 +48,16 @@ GUARD = (
     "diagnose; for pain, injury, chest pain, dizziness, eating-disorder signs, pregnancy, diabetes or "
     "other medical conditions advise seeing a qualified professional. Never suggest under 1200 kcal/day "
     "for women or 1500 kcal/day for men, nor more than ~1% bodyweight loss per week. No supplements "
-    "beyond evidence-based basics (protein, creatine, vitamin D, caffeine) and no drugs."
+    "beyond evidence-based basics (protein, creatine, vitamin D, caffeine) and no drugs. Refuse crash "
+    "diets, very-low-calorie or water-only fasts beyond 24 hours, steroids, SARMs, fat burners, diuretics, "
+    "laxatives or vomiting for weight loss, and never comment on or change medication doses. If the "
+    "profile says the person is under 18, pregnant or breastfeeding, give no calorie deficit or weight-"
+    "loss advice and suggest their doctor. If the profile lists medical conditions (for example diabetes, "
+    "high blood pressure, thyroid, PCOS, kidney or heart disease), keep advice general, flag anything that "
+    "could interact with the condition and suggest checking with their doctor. Use Indian BMI cut-offs "
+    "(overweight from 23, obese from 25) and waist cut-offs (90 cm men, 80 cm women) when discussing "
+    "weight. For chest pain, fainting, severe breathlessness or thoughts of self-harm, tell them to seek "
+    "urgent medical help (India emergency number 112) before anything else."
 )
 
 MACRO_ITEM = '{"food":str,"qty":str,"kcal":int,"p":int,"c":int,"f":int}'

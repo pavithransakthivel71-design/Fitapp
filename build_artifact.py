@@ -66,14 +66,16 @@ swap(
 )
 swap("function banners(){\n let h='';\n", "function banners(){\n let h=storeNote();\n")
 swap(
-    "Saved on this PC in fitapp\\\\data\\\\state.json. Only what the AI features send to Claude leaves it.",
-    "Saved privately to your Claude account: only you can read it. Only what the AI features send to Claude leaves it.",
+    r"const PRIV_WHERE='on this PC in fitapp\\data\\state.json';",
+    "const PRIV_WHERE='privately in your Claude account, in this app\\'s own database, with a copy on each device you use';",
 )
-swap("${I.down} Backup</button>", "${I.copy} Copy backup</button>")
 html, n = re.subn(
     r"export\(\)\{.*?2000\)\}",
-    "async export(){try{await navigator.clipboard.writeText(JSON.stringify(S));toast('Backup copied. Paste it into a "
-    ".json file to keep it.')}catch{toast('Copy was blocked by the browser')}}",
+    "async export(){const j=JSON.stringify(S,null,1),fn='ironfuel-backup-'+dkey()+'.json';"
+    "try{const d=await window.claude?.use?.('downloads');if(d){await d.save({filename:fn,data:j});toast('Backup saved');return}}"
+    "catch(e){if(e?.code==='declined')return toast('Backup cancelled')}"
+    "try{await navigator.clipboard.writeText(j);toast('Saving files is not available here, so the backup was copied. Paste it into a note to keep it.')}"
+    "catch{toast('Could not save or copy the backup here. Try on a computer.')}}",
     html,
     flags=re.S,
 )

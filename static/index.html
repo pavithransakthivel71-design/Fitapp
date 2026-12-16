@@ -239,7 +239,7 @@ const fmt=v=>num(v).toLocaleString();
 const hm=(d=new Date())=>pad(d.getHours())+':'+pad(d.getMinutes());
 const pct=(v,t)=>Math.min(100,t?v/t*100:0);
 
-let S={},tab='today',cur=dkey(),saveT=null,restEnd=0,restTick=null,authBad=false,SK=[],planDay=0,FOODS=[],addSlot='Breakfast',pending=null,picked=null,rp=7,editing=null,undoFn=null,dirty=false,needRender=false;
+let S={},tab='today',cur=dkey(),saveT=null,restEnd=0,restTick=null,authBad=false,SK=[],planDay=0,FOODS=[],addSlot='Breakfast',pending=null,picked=null,rp=7,editing=null,undoFn=null,preDemo=null,dirty=false,needRender=false;
 const SLOTS=['Breakfast','Lunch','Snacks','Dinner'];
 
 /* ---------- icons ---------- */
@@ -289,17 +289,27 @@ const uses=(...n)=>`<div class="uses">Uses ${n.map(x=>`<b>${SKN[x][0]}</b>`).joi
 $('#tabs').innerHTML=`<button class="tab" data-tab="today">${I.today}Today</button><button class="tab" data-tab="eat">${I.eat}Food</button><button class="fab" data-act="quick" aria-label="Quick add">${I.plus}</button><button class="tab" data-tab="train">${I.train}Train</button><button class="tab" data-tab="coach">${I.coach}Coach</button>`;
 
 /* ---------- maths ---------- */
+/* BMI bands for Asian Indians (WHO Asia-Pacific / Indian consensus): overweight from 23, obese from 25 */
+const bmiCat=b=>b<18.5?'underweight':b<23?'healthy':b<25?'overweight':'obese';
+/* Indian waist cut-offs for abdominal obesity */
+const waistCut=sex=>sex==='female'?80:90;
 function calcTargets(p){
- const w=+p.weight||70,h=+p.height||170,a=+p.age||30;
+ const w=+p.weight||70,h=+p.height||170,a=+p.age||30,m=(h/100)**2;
  const bmr=Math.round(10*w+6.25*h-5*a+(p.sex==='female'?-161:5));
  const mult={sedentary:1.2,light:1.375,moderate:1.55,active:1.725,athlete:1.9}[p.activity]||1.55;
  const tdee=Math.round(bmr*mult);
+ /* no calorie deficit for under-18s or during pregnancy / breastfeeding */
+ const careful=a<18||(p.preg&&p.preg!=='no');
+ const goal=careful&&(p.goal==='lose'||p.goal==='recomp')?'maintain':p.goal;
  const floor=p.sex==='female'?1200:1500;
- const kcal=Math.max(floor,Math.round((tdee+({lose:-500,recomp:-200,maintain:0,gain:300}[p.goal]||0))/10)*10);
- const pr=Math.round(w*(p.goal==='maintain'?1.6:2.0));
+ const kcal=Math.max(floor,Math.round((tdee+({lose:-500,recomp:-200,maintain:0,gain:300}[goal]||0))/10)*10);
+ /* protein from a reference weight (weight at BMI 23 when heavier), so a 100 kg user isn't told 200 g */
+ const ref=Math.round(Math.min(w,23*m)),pk=goal==='maintain'?1.2:1.6;
+ const pr=Math.round(ref*pk);
  const f=Math.round(kcal*0.25/9);
  const c=Math.max(0,Math.round((kcal-pr*4-f*9)/4));
- return {bmr,tdee,kcal,p:pr,c,f,water:Math.round(w*35/250)*250,bmi:+(w/((h/100)**2)).toFixed(1)};
+ const bmi=+(w/m).toFixed(1);
+ return {bmr,tdee,kcal,p:pr,c,f,water:Math.round(w*35/250)*250,bmi,bmiCat:bmiCat(bmi),ref,pk,goal,careful:!!careful};
 }
 const sum=ms=>ms.reduce((a,m)=>({kcal:a.kcal+num(m.kcal),p:a.p+num(m.p),c:a.c+num(m.c),f:a.f+num(m.f)}),{kcal:0,p:0,c:0,f:0});
 const day=(k=cur)=>(S.days[k]??={meals:[],water:0,workouts:[],cardio:[],sleep:null,steps:null});
@@ -325,7 +335,16 @@ function dayScore(k){
 }
 const scoreColor=s=>s>=75?'var(--ok)':s>=50?'var(--carb)':'var(--acc)';
 
-/* ---------- sample data ---------- */
+/* ---------- setup, privacy notice, sample data ---------- */
+const PRIV_WHERE='on this PC in fitapp\\data\\state.json';
+const blankProfile=()=>({name:'',sex:'male',age:'',height:'',weight:'',activity:'moderate',goal:'maintain',preg:'no',conditions:'',level:'beginner',equipment:'full gym',diet:'',cuisine:'Indian',allergies:''});
+const privacyHtml=()=>`<div class="list" style="margin:6px 0 4px">${[
+ ['What is kept','Your profile, food, water, sleep, steps, workouts, weight, measurements, habits, fasting and coach chat.'],
+ ['Where',`Saved ${PRIV_WHERE}. Only you can open it.`],
+ ['AI','When you use an AI feature, your profile, recent logs and any photo you choose are sent to Claude to answer. Nothing is sold or shared.'],
+ ['Your choices','Download a copy or delete everything at any time from Me, Your data and privacy. Deleting withdraws your consent.'],
+ ['Health','IronFuel gives general fitness guidance, not medical advice, and is for adults 18 and over. If you are pregnant, breastfeeding or have a medical condition, check changes with your doctor.']
+].map(([h,t])=>`<div style="display:block"><b>${h}</b><span class="muted" style="display:block">${t}</span></div>`).join('')}</div>`;
 function seed(){
  const s={sample:true,profile:{name:'Alex',sex:'male',age:32,height:176,weight:78,activity:'moderate',goal:'lose',diet:'vegetarian + eggs',cuisine:'Indian',allergies:'',equipment:'full gym',level:'intermediate',daysPerWeek:4},days:{},weights:[],plans:{workout:null,meal:null},chat:[],review:null};
  const k=dkey();
@@ -358,18 +377,19 @@ function normalise(){
 /* ---------- storage & AI ---------- */
 async function load(){
  try{const r=await fetch('/api/state');S=await r.json()}catch{S={}}
- if(!S.profile)S=seed();
+ if(!S.profile)S={profile:blankProfile()};
  normalise();
  await flush();
  go(location.hash.slice(1)||'today');
  fetch('/foods.json').then(r=>r.json()).then(a=>{FOODS=a.map(x=>({n:x[0],s:x[1],k:x[2],p:x[3],c:x[4],f:x[5],cat:x[6]}))}).catch(()=>{});
  fetch('/api/status').then(r=>r.json()).then(j=>{SK=j.skills||[];if(tab==='me'||tab==='coach')render()}).catch(()=>{});
 }
-function save(){dirty=true;clearTimeout(saveT);saveT=setTimeout(flush,400)}
-async function flush(){clearTimeout(saveT);dirty=false;try{await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(S)})}catch{dirty=true;toast('Could not save. Is the server running?')}}
+function save(){if(S.sample)return;dirty=true;clearTimeout(saveT);saveT=setTimeout(flush,400)}
+async function flush(){clearTimeout(saveT);dirty=false;if(S.sample)return;try{await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(S)})}catch{dirty=true;toast('Could not save. Is the server running?')}}
 /* another device (phone on --lan) may have saved: reload when this tab comes back, unless we have unsaved edits */
-document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible'||dirty||sheet.open||active())return;try{const j=await (await fetch('/api/state')).json();if(!dirty&&j.profile&&JSON.stringify(j)!==JSON.stringify(S)){S=j;normalise();softRender()}}catch{}});
+document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible'||dirty||S.sample||sheet.open||active())return;try{const j=await (await fetch('/api/state')).json();if(!dirty&&j.profile&&JSON.stringify(j)!==JSON.stringify(S)){S=j;normalise();softRender()}}catch{}});
 async function ai(skill,payload={}){
+ if(!S.consent)throw new Error(S.sample?'AI is off in the demo. Tap Start my own log to use it.':'Set up IronFuel and accept the privacy notice first (Today screen).');
  await flush();
  let j;
  try{const r=await fetch('/api/ai/'+skill,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});j=await r.json()}
@@ -390,7 +410,9 @@ function ring(p,color,size,stroke,track='#2a2d52',id=''){const r=(size-stroke)/2
 function banners(){
  let h='';
  if(authBad)h+=`<div class="note err"><span><b>Claude CLI login isn't working.</b> In PowerShell run <code>claude auth status</code>; if loggedIn is false run <code>claude auth login</code>, then restart the server.</span></div>`;
- if(S.sample)h+=`<div class="note"><span>You're viewing <b>sample data</b> so every screen has something in it.</span><button class="btn sm ink" data-act="fresh">Start fresh</button></div>`;
+ if(S.sample)h+=`<div class="note"><span>You're exploring <b>sample data</b>. Nothing you change here is saved.</span><button class="btn sm ink" data-act="fresh">Start my own log</button></div>`;
+ else if(!S.consent)h+=`<div class="note"><span><b>Welcome to IronFuel.</b> Set up your profile and read how your data is used before you start logging.</span><span class="row" style="flex-wrap:nowrap"><button class="btn sm ghost" data-act="sampleView">See a demo</button><button class="btn sm ink" data-act="setup">Set up</button></span></div>`;
+ else if(S.targets?.careful)h+=`<div class="note"><span>Because you are under 18, pregnant or breastfeeding, IronFuel keeps calories at maintenance. Check your diet and training with your doctor.</span></div>`;
  return h;
 }
 const initials=()=>(S.profile.name||'Me').trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();
@@ -570,23 +592,24 @@ function vCoach(){
  <div class="card"><div class="head"><h2>Installed skills</h2><span class="muted">${sk.length} active</span></div><div class="skills">${sk.map(n=>`<div class="skill"><span class="ico" style="background:${SKN[n][2]};color:#fff">${SKN[n][1]}</span>${SKN[n][0]}</div>`).join('')}</div></div>`;
 }
 
+const PF=[['name','Name','text'],['sex','Sex',['male','female']],['age','Age','number'],['height','Height (cm)','number','e.g. 5 ft 8 in = 173'],['weight','Weight (kg)','number'],['activity','Activity outside gym',['sedentary','light','moderate','active','athlete']],['goal','Goal',['lose','recomp','maintain','gain']],['preg','Pregnant or breastfeeding',['no','pregnant','breastfeeding']],['conditions','Medical conditions','text','e.g. diabetes, BP, thyroid, PCOS'],['level','Training level',['beginner','intermediate','advanced']],['diet','Diet type','text','e.g. vegetarian, eggetarian, Jain'],['cuisine','Cuisine','text'],['allergies','Allergies / avoid','text'],['equipment','Equipment',['full gym','dumbbells only','home: bands + bodyweight','bodyweight only']]];
+const pfField=(k,l,ty,ph,pre)=>`<div><label for="${pre}${k}">${l}</label>${Array.isArray(ty)?`<select id="${pre}${k}" data-${pre==='pf_'?'pf':'su'}="${k}">${ty.map(o=>`<option ${o==S.profile[k]?'selected':''}>${o}</option>`).join('')}</select>`:`<input id="${pre}${k}" data-${pre==='pf_'?'pf':'su'}="${k}" type="${ty}" ${ty==='number'?'inputmode="decimal"':''} ${ph?`placeholder="${esc(ph)}"`:''} value="${esc(S.profile[k]??'')}">`}</div>`;
 function vMe(){
  const p=S.profile,t=S.targets,g=S.goals;
- $('#hero').innerHTML=`<div class="wrap pagehead"><div class="bar"><div><small>Profile and settings</small><h1>${esc(p.name||'You')}</h1></div><button class="btn sm" style="background:#2a2d52;color:#fff" data-tab="today">Done</button></div><p>${esc(p.age||'')} yrs · ${esc(p.height||'')} cm · ${esc(p.weight||'')} kg · goal: ${esc(p.goal)}</p></div>`;
- const F=[['name','Name','text'],['sex','Sex',['male','female']],['age','Age','number'],['height','Height (cm)','number'],['weight','Weight (kg)','number'],['activity','Activity outside gym',['sedentary','light','moderate','active','athlete']],['goal','Goal',['lose','recomp','maintain','gain']],['level','Training level',['beginner','intermediate','advanced']],['diet','Diet type','text'],['cuisine','Cuisine','text'],['allergies','Allergies / avoid','text'],['equipment','Equipment',['full gym','dumbbells only','home: bands + bodyweight','bodyweight only']]];
- const T=[['Target',t.kcal,'kcal','var(--acc)'],['Protein',t.p,'g','var(--pro)'],['Carbs',t.c,'g','var(--carb)'],['Fat',t.f,'g','var(--fat)'],['TDEE',t.tdee,'kcal',''],['BMR',t.bmr,'kcal',''],['BMI',t.bmi,'',''],['Water',t.water,'ml','var(--h2o)']];
- return banners()+`<div class="card"><h2 style="margin-bottom:12px">Daily targets</h2><div class="g4">${T.map(x=>`<div class="ex" style="margin:0;padding:12px"><span class="muted">${x[0]}</span><div class="num" style="font-size:24px;font-weight:800;color:${x[3]||'inherit'}">${x[1].toLocaleString()}<span class="muted" style="font-size:13px"> ${x[2]}</span></div></div>`).join('')}</div><p class="muted" style="margin-top:10px">Mifflin-St Jeor BMR × activity, ${({lose:'−500',recomp:'−200',maintain:'±0',gain:'+300'})[p.goal]} kcal for your goal, protein ${p.goal==='maintain'?'1.6':'2.0'} g/kg, fat 25%.</p>
+ $('#hero').innerHTML=`<div class="wrap pagehead"><div class="bar"><div><small>Profile and settings</small><h1>${esc(p.name||'You')}</h1></div><button class="btn sm" style="background:#2a2d52;color:#fff" data-tab="today">Done</button></div><p>${esc(p.age||'')} yrs · ${esc(p.height||'')} cm · ${esc(p.weight||'')} kg · goal: ${esc(t.goal)}</p></div>`;
+ const T=[['Target',t.kcal,'kcal','var(--acc)'],['Protein',t.p,'g','var(--pro)'],['Carbs',t.c,'g','var(--carb)'],['Fat',t.f,'g','var(--fat)'],['TDEE',t.tdee,'kcal',''],['BMR',t.bmr,'kcal',''],['BMI',t.bmi,t.bmiCat,t.bmiCat==='healthy'?'var(--ok)':t.bmiCat==='underweight'?'var(--carb)':'var(--acc)'],['Water',t.water,'ml','var(--h2o)']];
+ return banners()+`<div class="card"><h2 style="margin-bottom:12px">Daily targets</h2><div class="g4">${T.map(x=>`<div class="ex" style="margin:0;padding:12px"><span class="muted">${x[0]}</span><div class="num" style="font-size:24px;font-weight:800;color:${x[3]||'inherit'}">${x[1].toLocaleString()}<span class="muted" style="font-size:13px"> ${x[2]}</span></div></div>`).join('')}</div><p class="muted" style="margin-top:10px">Mifflin-St Jeor BMR × activity, ${({lose:'−500',recomp:'−200',maintain:'±0',gain:'+300'})[t.goal]} kcal for your goal, protein ${t.pk} g per kg of ${t.ref<(+p.weight||70)?`a ${t.ref} kg reference weight (your weight at BMI 23)`:'body weight'}, fat 25%. BMI uses the Indian cut-offs: 23 overweight, 25 obese.${t.careful?' <b>No calorie deficit is set because you are under 18, pregnant or breastfeeding.</b>':''}${String(p.conditions||'').trim()?' <b>You listed a medical condition: check diet and training changes with your doctor.</b>':''}</p>
  <div class="g2" style="margin-top:10px"><div><label for="gSteps">Daily steps goal</label><input id="gSteps" type="number" inputmode="numeric" data-goal="steps" value="${g.steps}"></div><div><label for="gSleep">Sleep goal (h)</label><input id="gSleep" type="number" step="0.5" inputmode="decimal" data-goal="sleep" value="${g.sleep}"></div></div></div>
  <div class="card"><h2 style="margin-bottom:8px">Weight</h2>${weightChart()}<div class="composer" style="margin-top:12px"><input id="wIn" type="number" step="0.1" inputmode="decimal" placeholder="Today's weight (kg)"><button class="btn pri" style="width:auto;padding:0 18px" data-act="logW">Log</button></div><button class="btn sm ghost" style="margin-top:8px" data-act="weighIn">Log for another date</button>${S.weights.length?`<details style="margin-top:10px"><summary class="muted" style="cursor:pointer;padding:6px 0">All weigh-ins (${S.weights.length})</summary><div class="list">${S.weights.slice(-20).reverse().map(w=>`<div><span>${esc(w.date)}</span><span class="row" style="flex-wrap:nowrap"><b>${esc(w.kg)} kg</b><button class="btn sm ghost icon" data-act="delW" data-d="${esc(w.date)}" aria-label="Delete weigh-in on ${esc(w.date)}">${I.x}</button></span></div>`).join('')}</div></details>`:''}</div>
  ${vBody()}
- <div class="card"><h2 style="margin-bottom:12px">About you</h2><div class="g2">${F.map(([k,l,ty])=>`<div><label for="pf_${k}">${l}</label>${Array.isArray(ty)?`<select id="pf_${k}" data-pf="${k}">${ty.map(o=>`<option ${o==p[k]?'selected':''}>${o}</option>`).join('')}</select>`:`<input id="pf_${k}" data-pf="${k}" type="${ty}" ${ty==='number'?'inputmode="decimal"':''} value="${esc(p[k]??'')}">`}</div>`).join('')}</div></div>
+ <div class="card"><h2 style="margin-bottom:12px">About you</h2><div class="g2">${PF.map(([k,l,ty,ph])=>pfField(k,l,ty,ph,'pf_')).join('')}</div></div>
  <div class="card"><h2 style="margin-bottom:8px">Habits</h2><div class="list">${S.habits.list.map(h=>`<div><span>${esc(h.name)}</span><button class="btn sm ghost icon" data-act="delHabit" data-id="${esc(h.id)}" aria-label="Remove habit">${I.trash}</button></div>`).join('')}</div><div class="composer" style="margin-top:10px"><input id="habIn" placeholder="New habit, e.g. 10 min walk after dinner"><button class="btn pri" style="width:auto;padding:0 18px" data-act="addHabit">Add</button></div></div>
  <div class="card"><h2 style="margin-bottom:8px">My foods</h2>${S.myFoods.length?`<div class="list">${S.myFoods.map(f=>`<div><span><b style="font-weight:600">${esc(f.n)}</b><span class="muted" style="display:block">${esc(f.s)} · ${num(f.k)} kcal · P ${num(f.p)} g</span></span><button class="btn sm ghost icon" data-act="delMy" data-n="${esc(f.n)}" aria-label="Remove ${esc(f.n)}">${I.trash}</button></div>`).join('')}</div>`:'<p class="muted">Foods you add manually or scan from a label are kept here and show first when you search.</p>'}</div>
  <div class="card"><h2 style="margin-bottom:4px">Reminders</h2><p class="muted">Shown as notifications while IronFuel is open in a browser tab.</p>
  ${[['water',`Drink water every ${S.rem.every} h (8 am–10 pm)`],['meals','Log meals at 8:30, 13:30 and 20:00'],['weigh','Weigh-in at 7:30']].map(([k,l])=>`<div class="switch"><span>${l}</span><button class="tog ${S.rem[k]?'on':''}" data-act="rem" data-k="${k}" aria-pressed="${!!S.rem[k]}" aria-label="${l}"></button></div>`).join('')}
  <div class="g2" style="margin-top:8px"><div><label for="remEvery">Water every (hours)</label><select id="remEvery">${[1,1.5,2,3].map(n=>`<option ${n==S.rem.every?'selected':''}>${n}</option>`).join('')}</select></div></div></div>
  <div class="card"><h2 style="margin-bottom:6px">Coach skills</h2><p class="muted">Installed Claude Code skills. Each AI feature loads the playbook it needs.</p><div class="list">${SK.map(s=>{const m=SKN[s.name]||[s.name,I.spark,'var(--mute)'];return `<div><div class="li" style="align-items:flex-start"><span class="ico" style="background:${m[2]};color:#fff">${m[1]}</span><span><b>${esc(m[0])}</b> <code>/${esc(s.name)}</code><span class="muted" style="display:block">${esc(s.description)}</span><span class="muted" style="display:block;margin-top:4px">Powers: ${s.used_by.map(esc).join(', ')}</span></span></div></div>`}).join('')||'<p class="muted">Loading…</p>'}</div></div>
- <div class="card"><h2 style="margin-bottom:6px">Your data</h2><p class="muted">Saved on this PC in fitapp\\data\\state.json. Only what the AI features send to Claude leaves it.</p><div class="row" style="margin-top:10px"><button class="btn ghost" data-act="export">${I.down} Backup</button><label class="btn ghost" style="margin:0;color:var(--ink);font-size:16px">${I.up} Restore<input type="file" accept="application/json" id="importF" hidden></label><button class="btn ghost" data-act="pasteRestore">${I.copy} Paste backup</button><button class="btn ghost" data-act="wipe">${I.trash} Erase all</button></div></div>`;
+ <div class="card"><h2 style="margin-bottom:6px">Your data and privacy</h2><p class="muted">Saved ${PRIV_WHERE}. Only what the AI features send to Claude leaves it. Nothing is sold or shared.${S.consent?` You accepted the privacy notice on ${esc(String(S.consent.at||'').slice(0,10))}.`:''}</p><div class="row" style="margin-top:10px"><button class="btn ghost" data-act="export">${I.down} Download backup</button><label class="btn ghost" style="margin:0;color:var(--ink);font-size:16px">${I.up} Restore<input type="file" accept="application/json,.json" id="importF" hidden></label><button class="btn ghost" data-act="pasteRestore">${I.copy} Paste backup</button><button class="btn ghost" data-act="privacy">Privacy notice</button><button class="btn ghost" data-act="wipe">${I.trash} Delete all my data</button></div></div>`;
 }
 const BF=[['waist','Waist'],['hip','Hip'],['chest','Chest'],['arm','Arm'],['thigh','Thigh'],['bf','Body fat %']];
 function vBody(){
@@ -595,7 +618,7 @@ function vBody(){
  const whtrL=whtr===null?'':whtr<0.5?['healthy','good']:whtr<0.6?['raised risk','okay']:['high risk','limit'];
  const whrL=whr===null?'':whr<=(sex==='female'?0.85:0.9)?['healthy','good']:['raised','limit'];
  return `<div class="card"><div class="head"><h2>Body measurements</h2><span class="ico" style="background:var(--soft);width:34px;height:34px">${I.ruler}</span></div>
- ${B.length?`<div class="stats" style="margin-bottom:12px">${whtr!==null?`<div><span class="muted">Waist-to-height</span><div class="num">${whtr.toFixed(2)}</div><span class="pill ${whtrL[1]}">${whtrL[0]}</span></div>`:''}${whr!==null?`<div><span class="muted">Waist-to-hip</span><div class="num">${whr.toFixed(2)}</div><span class="pill ${whrL[1]}">${whrL[0]}</span></div>`:''}${L.waist&&F0.waist&&B.length>1?`<div><span class="muted">Waist change</span><div class="num">${(L.waist-F0.waist>0?'+':'')+(L.waist-F0.waist).toFixed(1)} cm</div><span class="muted" style="font-size:12px">since ${esc(F0.date)}</span></div>`:''}${L.bf?`<div><span class="muted">Body fat</span><div class="num">${L.bf}%</div><span class="muted" style="font-size:12px">${esc(L.date)}</span></div>`:''}</div>
+ ${B.length?`<div class="stats" style="margin-bottom:12px">${L.waist?`<div><span class="muted">Waist</span><div class="num">${esc(L.waist)} cm</div><span class="pill ${+L.waist<waistCut(sex)?'good':'limit'}">${+L.waist<waistCut(sex)?'below':'above'} ${waistCut(sex)} cm cut-off</span></div>`:''}${whtr!==null?`<div><span class="muted">Waist-to-height</span><div class="num">${whtr.toFixed(2)}</div><span class="pill ${whtrL[1]}">${whtrL[0]}</span></div>`:''}${whr!==null?`<div><span class="muted">Waist-to-hip</span><div class="num">${whr.toFixed(2)}</div><span class="pill ${whrL[1]}">${whrL[0]}</span></div>`:''}${L.waist&&F0.waist&&B.length>1?`<div><span class="muted">Waist change</span><div class="num">${(L.waist-F0.waist>0?'+':'')+(L.waist-F0.waist).toFixed(1)} cm</div><span class="muted" style="font-size:12px">since ${esc(F0.date)}</span></div>`:''}${L.bf?`<div><span class="muted">Body fat</span><div class="num">${L.bf}%</div><span class="muted" style="font-size:12px">${esc(L.date)}</span></div>`:''}</div>
  <div class="scroll"><table><thead><tr><th>Date</th>${BF.map(b=>`<th>${b[1].replace(' %','')}</th>`).join('')}</tr></thead><tbody>${B.slice(-6).reverse().map(e=>`<tr><td>${esc(e.date)}</td>${BF.map(b=>`<td>${e[b[0]]??'–'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'<p class="muted">Track your waist, hips and more. Measurements often show progress when the scale doesn\'t.</p>'}
  <div class="g3" style="margin-top:12px">${BF.map(([k,l])=>`<div><label for="b_${k}">${l}${k==='bf'?'':' (cm)'}</label><input id="b_${k}" type="number" step="0.1" inputmode="decimal" value="${L[k]??''}"></div>`).join('')}</div>
  <button class="btn pri wide" style="margin-top:12px" data-act="saveBody">Save today's measurements</button></div>`;
@@ -720,10 +743,19 @@ const A={
  qty(el){const i=$('#pq');i.value=Math.max(0.5,(+i.value||0)+ +el.dataset.d);pqUpdate()},
  addPicked(){const {f,q}=picked,s=$('#mName').value;remember(f);closeSheet();addMeal(q===1?f.n:`${f.n} × ${q}`,[{food:f.n,qty:`${q} × ${f.s}`,kcal:Math.round(f.k*q),p:Math.round(f.p*q),c:Math.round(f.c*q),f:Math.round(f.f*q)}],{kcal:f.k*q,p:f.p*q,c:f.c*q,f:f.f*q},s)},
  weighIn(){openSheet(`<h2>Weigh-in</h2><p class="muted">Weigh first thing in the morning for a fair trend.</p><div class="g2"><div><label for="wIn">Weight (kg)</label><input id="wIn" type="number" step="0.1" inputmode="decimal" value="${esc(S.profile.weight||'')}"></div><div><label for="wD">Date</label><input id="wD" type="date" max="${today()}" value="${cur}"></div></div><div class="g2" style="margin-top:12px"><button class="btn ghost" data-act="close">Cancel</button><button class="btn pri" data-act="logW">Save</button></div>`);$('#wIn').select()},
- fresh(){confirmBox('Remove the sample data and start with an empty log? Your profile stays so you can edit it.','Start fresh','fresh2')},
- fresh2(){const keep={profile:{...S.profile,name:''},habits:{list:S.habits.list,done:{}},goals:S.goals,rem:S.rem};S={...keep,days:{},weights:[],plans:{workout:null,meal:null},chat:[],review:null};normalise();closeSheet();save();go('me');toast('Fresh start. Fill in your profile.')},
- wipe(){confirmBox('Erase all your logs, plans, measurements and chat on this PC? Download a backup first if you might want it.','Erase everything','wipe2')},
- wipe2(){S={profile:{sex:'male',age:30,height:170,weight:70,activity:'moderate',goal:'maintain',level:'beginner',equipment:'full gym',diet:'',cuisine:'',allergies:'',name:''}};normalise();closeSheet();save();go('me')},
+ /* the demo is view-only and never replaces what is saved: leaving it brings back the real log */
+ fresh(){S=preDemo?.profile?preDemo:{profile:blankProfile()};preDemo=null;normalise();go('today');if(!S.consent)A.setup()},
+ sampleView(){preDemo=S;S=seed();normalise();go('today');toast('Demo data: nothing you change is saved')},
+ privacy(){openSheet(`<h2>How IronFuel uses your data</h2>${privacyHtml()}<button class="btn ghost wide" style="margin-top:12px" data-act="close">Close</button>`)},
+ setup(){const keys=['name','sex','age','height','weight','activity','goal','preg','conditions','diet'];openSheet(`<h2>Set up IronFuel</h2><p class="muted">Your targets are worked out from this. You can change it later in Me.</p><div class="g2">${PF.filter(f=>keys.includes(f[0])).map(([k,l,ty,ph])=>pfField(k,l,ty,ph,'su_')).join('')}</div><h3 style="margin:16px 0 4px">How your data is used</h3>${privacyHtml()}<div class="switch" style="margin-top:10px;gap:12px;justify-content:flex-start"><input type="checkbox" id="suOk" aria-describedby="suErr" style="width:22px;min-height:22px;flex:none"><label for="suOk" style="margin:0;font-size:15px;color:var(--ink)">I am 18 or over, I have read this, and I agree to IronFuel keeping and using my data as described.</label></div><p class="muted" id="suErr" role="alert" style="color:var(--acc);min-height:20px"></p><div class="g2"><button class="btn ghost" data-act="close">Later</button><button class="btn pri" data-act="setupSave">Start</button></div>`)},
+ setupSave(){const v={};document.querySelectorAll('[data-su]').forEach(e=>v[e.dataset.su]=e.type==='number'?+e.value:e.value.trim());const err=m=>{$('#suErr').textContent=m};
+  if(!(v.age>=18&&v.age<=100))return err('IronFuel is for adults 18 and over. Enter your age.');
+  if(!(v.height>=120&&v.height<=230))return err('Enter your height in cm, between 120 and 230 (5 ft 8 in = 173 cm).');
+  if(!(v.weight>=30&&v.weight<=250))return err('Enter your weight in kg, between 30 and 250.');
+  if(!$('#suOk').checked)return err('Tick the box to agree before you start.');
+  delete S.sample;S.profile={...S.profile,...v};S.consent={v:1,at:new Date().toISOString()};normalise();closeSheet();save();render();toast(v.name?`Welcome, ${v.name}`:'You are all set')},
+ wipe(){confirmBox('Delete everything IronFuel has saved about you: profile, logs, plans, measurements, chat and the copy on this device? This withdraws your consent and cannot be undone. Download a backup first if you might want it.','Delete everything','wipe2')},
+ wipe2(){S={profile:blankProfile()};normalise();try{localStorage.removeItem('ironfuel-state');localStorage.removeItem('ironfuel-state-pending')}catch{}closeSheet();save();go('today');toast('All your data was deleted')},
  close:closeSheet,
  goTrain(){go('train')},
  water(el){day().water+=+(el?.dataset?.ml)||250;if(sheet.open)closeSheet();save();render();toast(`Water: ${fmt(day().water)} ml`)},

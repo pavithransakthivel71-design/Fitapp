@@ -3,30 +3,36 @@ const SKD=JSON.parse(document.getElementById('skillData').textContent);
 SK=SKD.list;
 const LS='ironfuel-state',HAS_CLAUDE=!!window.claude?.use;
 let DB=null,BASE='',store='local',savedDocs={},mine={},wroteAt={},chain=Promise.resolve(),sampleFn,loaded=false;
+const CH=50; /* coach chat is kept whole, 50 messages per document */
 const within=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
 function storeNote(){
  if(store==='db')return '';
- return `<div class="note err"><span>${HAS_CLAUDE?"<b>Your saved data didn't load.</b> Changes are kept in this browser only. Reload to try again.":'<b>Open this page in Claude</b> to save to your account and use AI. For now changes stay in this browser.'}</span></div>`;
+ return `<div class="note err"><span>${HAS_CLAUDE?"<b>Your account data didn't load.</b> You are seeing this device's copy. Changes are kept on this device and added to your account the next time it loads. Reload to try again.":'<b>Open this page in Claude</b> to save to your account and use AI. For now changes stay in this browser.'}</span></div>`;
 }
 /* Each top-level section and each day is its own document, so the phone and the PC
    editing different things never overwrite each other. */
 const emptyDay=d=>!d.meals?.length&&!d.water&&!d.workouts?.length&&!d.cardio?.length&&d.sleep==null&&d.steps==null;
 /* A day only opened on screen is not saved, so it can't hide a day another device filled in. */
-function docsOf(s){const o={};for(const k in s){if(k==='days')continue;if(s[k]!==undefined)o['k-'+k]=s[k]}for(const d in s.days||{}){const k='d-'+d;if(!(k in savedDocs)&&emptyDay(s.days[d]))continue;o[k]=s.days[d]}return o}
+function docsOf(s){const o={};for(const k in s){if(k==='days'||k==='chat')continue;if(s[k]!==undefined)o['k-'+k]=s[k]}const ch=s.chat||[];for(let i=0;i*CH<ch.length;i++)o['c-'+String(i).padStart(4,'0')]=ch.slice(i*CH,(i+1)*CH);for(const d in s.days||{}){const k='d-'+d;if(!(k in savedDocs)&&emptyDay(s.days[d]))continue;o[k]=s.days[d]}return o}
 /* Both devices changed the same day: keep both sides' meals, workouts and cardio. */
 function mergeList(l=[],r=[],b=[]){const L=new Set(l.map(x=>x.id)),B=new Set(b.map(x=>x.id));return [...l,...r.filter(x=>!L.has(x.id)&&!B.has(x.id))]}
 function mergeDay(l,r,b){const o={...r,...l};for(const f of ['meals','workouts','cardio'])o[f]=mergeList(l[f],r[f],b?.[f]);for(const f of ['water','sleep','steps'])o[f]=b?(JSON.stringify(l[f])!==JSON.stringify(b[f])?l[f]:r[f]):(l[f]||r[f]||l[f]);return o}
-function putDoc(k,v){if(k.startsWith('d-'))(S.days??={})[k.slice(2)]=v;else if(k.startsWith('k-'))S[k.slice(2)]=v}
-function dropDoc(k){if(k.startsWith('d-'))delete S.days?.[k.slice(2)];else if(k.startsWith('k-'))delete S[k.slice(2)]}
-function trimState(){
- if(S.chat?.length>40)S.chat=S.chat.slice(-40);
- const cut=shift(dkey(),-400);for(const k in S.habits?.done||{})if(k<cut)delete S.habits.done[k];
- if(S.weights?.length>400)S.weights=S.weights.slice(-400);
+function putDoc(k,v){if(k.startsWith('d-'))(S.days??={})[k.slice(2)]=v;else if(k.startsWith('c-')){const n=+k.slice(2),a=S.chat||[];S.chat=[...a.slice(0,n*CH),...(Array.isArray(v)?v:[]),...a.slice((n+1)*CH)]}else if(k.startsWith('k-'))S[k.slice(2)]=v}
+function dropDoc(k){if(k.startsWith('d-'))delete S.days?.[k.slice(2)];else if(k.startsWith('c-'))S.chat=(S.chat||[]).slice(0,+k.slice(2)*CH);else if(k.startsWith('k-'))delete S[k.slice(2)]}
+/* Changes made while the account didn't load are kept on the device and merged in here */
+function mergePending(L){
+ for(const d in L.days||{}){const r=S.days[d];S.days[d]=r?mergeDay(L.days[d],r,null):L.days[d]}
+ for(const k in L){
+  if(k==='days'||k==='sample')continue;
+  if(k==='weights'||k==='body'){const m=new Map((S[k]||[]).map(x=>[x.date,x]));for(const x of L[k]||[])m.set(x.date,x);S[k]=[...m.values()].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0)}
+  else if(k==='chat'){if((L.chat||[]).length>(S.chat||[]).length)S.chat=L.chat}
+  else S[k]=L[k];
+ }
 }
 function readSnap(sn){const m={};for(const d of sn.docs){const k=d.id??d.ref?.id,j=d.data()?.json;if(k&&typeof j==='string')m[k]=j}return m}
 /* Changes saved by another device arrive here while the page is open. */
 function applyRemote(sn){
- if(!loaded||sn.metadata?.fromCache||sn.metadata?.hasPendingWrites)return;
+ if(!loaded||S.sample||sn.metadata?.fromCache||sn.metadata?.hasPendingWrites)return;
  const R=readSnap(sn),local=docsOf(S);let changed=false,merged=false;
  for(const k in R){
   if(k==='core'||R[k]===savedDocs[k]||mine[k]?.includes(R[k]))continue;
@@ -61,19 +67,25 @@ async function load(){
  if(got){
   DB=got.db;BASE=got.base;store='db';const R=readSnap(got.snap);S={days:{}};
   if(R.core){try{const c=JSON.parse(R.core);delete c.days;Object.assign(S,c)}catch{}savedDocs.core=R.core} /* first edition kept one big document */
-  for(const k in R){if(k==='core')continue;try{putDoc(k,JSON.parse(R[k]));savedDocs[k]=R[k]}catch{}}
+  for(const k of Object.keys(R).sort()){if(k==='core')continue;try{putDoc(k,JSON.parse(R[k]));savedDocs[k]=R[k]}catch{}}
+  let L=null;try{if(localStorage.getItem(LS+'-pending'))L=JSON.parse(localStorage.getItem(LS)||'null')}catch{}
+  if(L?.profile&&!L.sample){mergePending(L);setTimeout(()=>toast('Changes saved on this device while offline were added to your account'),800)}
+  try{localStorage.removeItem(LS+'-pending')}catch{}
  }else{try{S=JSON.parse(localStorage.getItem(LS)||'{}')}catch{S={}}}
- if(!S.profile)S=seed();
+ if(!S.profile)S={profile:blankProfile()};
  normalise();
  loaded=true;
  await flush();
  go(location.hash.slice(1)||'today');
  fetch('foods.json').then(r=>r.json()).then(a=>{FOODS=a.map(x=>({n:x[0],s:x[1],k:x[2],p:x[3],c:x[4],f:x[5],cat:x[6]}))}).catch(()=>{});
 }
-function save(){clearTimeout(saveT);saveT=setTimeout(flush,600)}
+function save(){if(S.sample)return;clearTimeout(saveT);saveT=setTimeout(flush,600)}
 function flush(){
- clearTimeout(saveT);trimState();
- if(store!=='db'){try{localStorage.setItem(LS,JSON.stringify(S))}catch{}return Promise.resolve()}
+ clearTimeout(saveT);
+ if(S.sample)return chain;
+ /* every device keeps its own latest copy too */
+ try{localStorage.setItem(LS,JSON.stringify(S));if(store!=='db'&&HAS_CLAUDE)localStorage.setItem(LS+'-pending','1')}catch{}
+ if(store!=='db')return Promise.resolve();
  const docs=docsOf(S),jobs=[];
  for(const k in docs){const j=JSON.stringify(docs[k]);if(savedDocs[k]!==j){savedDocs[k]=j;(mine[k]??=[]).push(j);mine[k]=mine[k].slice(-5);wroteAt[k]=Date.now();jobs.push([k,j])}}
  for(const k in savedDocs)if(!(k in docs)){delete savedDocs[k];wroteAt[k]=Date.now();jobs.push([k,null])}
@@ -108,6 +120,7 @@ function aiError(e){
  return 'Claude could not answer just now. Try again.';
 }
 async function ai(skill,payload={},onText){
+ if(!S.consent)throw new Error(S.sample?'AI is off in the demo. Tap Start my own log to use it.':'Set up IronFuel and accept the privacy notice first (Today screen).');
  await flush();
  const sp=SKD.skills[skill];if(!sp)throw new Error('Unknown AI feature');
  if(sampleFn===undefined)sampleFn=HAS_CLAUDE?await within(claude.use('sample'),20000):null;

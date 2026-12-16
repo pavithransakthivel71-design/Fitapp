@@ -61,7 +61,9 @@ The same app also runs as a private Claude artifact, visible only to its owner. 
 - AI features run on the owner's own Claude plan through the artifact (Claude asks once to allow it).
 - Data is saved to the owner's private area of the artifact's database, not shared with anyone.
 - Phone and PC stay in step while both are open: each section and each day is saved separately, changes from the other device appear live, and if both change the same day at once their meals, workouts and cardio are merged.
-- Backup copies the data as text (artifacts can't download files). Restore accepts a backup file or pasted backup text from either edition.
+- Nothing is trimmed: the whole coach chat (50 messages per document), every weigh-in and every habit tick are kept.
+- Each device also keeps its latest copy. If the account data fails to load, that copy is shown, and changes made meanwhile are merged into the account the next time it loads.
+- Download backup saves a `.json` file (on iPhone through the share sheet; it falls back to copying the text where saving files isn't available). Restore accepts a backup file or pasted backup text from either edition.
 
 To update it after changing the app:
 
@@ -70,6 +72,15 @@ python build_artifact.py
 ```
 
 This writes `artifact/index.html` and `artifact/foods.json` from `static/` plus `artifact_layer.js` (the storage and AI layer for the artifact) and the skills. Then republish those two files to the existing artifact.
+
+## Setup, privacy and safety
+
+- New users see a setup screen with a privacy notice (what is kept, where, what goes to Claude, their choices) and must be 18 or over and agree before logging or using AI. The date of agreement is saved.
+- "See a demo" shows sample data in view-only mode: nothing is saved, AI is off, and leaving it brings back the real log.
+- Me, Your data and privacy: download a backup, restore, read the notice again, or delete all data (which withdraws consent and also clears the copy on the device).
+- Indian cut-offs: BMI overweight from 23 and obese from 25; waist 90 cm for men and 80 cm for women.
+- Protein is 1.6 g/kg (1.2 g/kg at maintenance) of a reference weight: the person's weight at BMI 23 when they are heavier than that.
+- No calorie deficit for anyone under 18, pregnant or breastfeeding. Listed medical conditions add a "check with your doctor" note, and the AI follows the same rules (no crash diets, steroids, fat burners or medication advice; urgent symptoms point to 112).
 
 ## Data
 
