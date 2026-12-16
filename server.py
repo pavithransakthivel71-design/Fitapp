@@ -60,6 +60,8 @@ GUARD = (
     "urgent medical help (India emergency number 112) before anything else."
 )
 
+LANGS = {"hi": "Hindi", "ta": "Tamil", "te": "Telugu", "bn": "Bengali", "mr": "Marathi"}
+
 MACRO_ITEM = '{"food":str,"qty":str,"kcal":int,"p":int,"c":int,"f":int}'
 
 SKILLS = {
@@ -87,8 +89,16 @@ SKILLS = {
         "json": True,
         "task": (
             "Create a one-day meal plan that hits the person's calorie and macro targets within 5%, respecting "
-            "diet type, cuisine preference and allergies. Use everyday foods with household quantities. Return JSON: "
-            '{"kcal":int,"p":int,"c":int,"f":int,"meals":[{"name":str,"time":str,"items":[' + MACRO_ITEM + "]}],"
+            "diet type (Jain: no onion, garlic or root vegetables; sattvic: no onion, garlic, eggs, meat or "
+            "caffeine), cuisine preference, region and allergies. Use everyday Indian foods with household "
+            "quantities (katori, roti, glass). Prefer produce in season in the REQUEST month and region. If REQUEST.health_modes has "
+            "diabetes or pcos, use lower-GI carbs (millets, whole grains, dal) within the carb target and protein at "
+            "every meal. If REQUEST.fasting is set, use only foods suitable for that fast (sehri and iftar for "
+            "Ramadan). If "
+            "REQUEST.budget_inr_per_day is set, keep the day's food cost within it and give rough Indian retail "
+            "costs in rupees (cost_inr); otherwise still estimate cost_inr. Return JSON: "
+            '{"kcal":int,"p":int,"c":int,"f":int,"cost_inr":int,"meals":[{"name":str,"time":str,"items":['
+            '{"food":str,"qty":str,"kcal":int,"p":int,"c":int,"f":int,"cost_inr":int}]}],'
             '"grocery":[str],"tips":[str]}'
         ),
     },
@@ -96,8 +106,11 @@ SKILLS = {
         "model": "haiku",
         "json": True,
         "task": (
-            "Estimate calories and macros for the food the user describes. Assume typical home portions when "
-            "a quantity is missing and say so in qty. Return JSON: "
+            "Estimate calories and macros for the food the user describes. The text may be English, Hinglish "
+            "(e.g. 'do roti aur dal') or an Indian language; Indian portions such as katori, ladle, glass and "
+            "small/medium/large roti are common. Assume typical home portions when a quantity is missing and say "
+            "so in qty. If REQUEST.context says it was ordered in or eaten out, use typical restaurant portions "
+            "and oil, which are usually larger. Return JSON: "
             '{"items":[' + MACRO_ITEM + '],"total":{"kcal":int,"p":int,"c":int,"f":int},"note":str}'
         ),
     },
@@ -279,6 +292,10 @@ def run_skill(skill, payload):
             parts += [f"=== EXPERT SKILL: {name} (follow this playbook) ===", body, f"=== END {name} ===", ""]
     n_days = 30 if (skill == "weekly_review" and payload.get("days") == 30) else 7
     parts += ["TASK: " + spec["task"], "", "PERSON CONTEXT (JSON):", summarise_state(state, n_days), ""]
+    lang = LANGS.get(str((state.get("profile") or {}).get("lang", "en")))
+    if lang:
+        parts += [f"LANGUAGE: write every text value (and any reply) in {lang}, in its own script. Keep JSON keys, "
+                  "numbers and units in English.", ""]
 
     image_path = None
     if skill == "coach":

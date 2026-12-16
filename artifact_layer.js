@@ -77,7 +77,7 @@ async function load(){
  loaded=true;
  await flush();
  go(location.hash.slice(1)||'today');
- fetch('foods.json').then(r=>r.json()).then(a=>{FOODS=a.map(x=>({n:x[0],s:x[1],k:x[2],p:x[3],c:x[4],f:x[5],cat:x[6]}))}).catch(()=>{});
+ fetch('foods.json').then(r=>r.json()).then(a=>{FOODS=a.map(x=>({n:x[0],s:x[1],k:x[2],p:x[3],c:x[4],f:x[5],cat:x[6],r:x[7],t:x[8],u:x[9]}))}).catch(()=>{});
 }
 function save(){if(S.sample)return;clearTimeout(saveT);saveT=setTimeout(flush,600)}
 function flush(){
@@ -128,6 +128,7 @@ async function ai(skill,payload={},onText){
  const P=[SKD.guard,''];
  for(const n of sp.uses)if(SKD.docs[n])P.push(`=== EXPERT SKILL: ${n} (follow this playbook) ===`,SKD.docs[n],`=== END ${n} ===`,'');
  P.push('TASK: '+sp.task,'','PERSON CONTEXT (JSON):',summarise(skill==='weekly_review'&&payload.days===30?30:7),'');
+ const LN={hi:'Hindi',ta:'Tamil',te:'Telugu',bn:'Bengali',mr:'Marathi'}[S.profile?.lang];if(LN)P.push(`LANGUAGE: write every text value (and any reply) in ${LN}, in its own script. Keep JSON keys, numbers and units in English.`,'');
  const opt={modelTier:TIER[skill]||'default',cache:false};
  if(skill==='coach')P.push('CONVERSATION SO FAR:',(payload.messages||[]).slice(-12).map(m=>`${m.role.toUpperCase()}: ${m.content}`).join('\n'));
  else if(sp.image){

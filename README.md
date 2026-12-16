@@ -89,3 +89,18 @@ Everything is stored in `data/state.json`, which git ignores. Use **Me → Backu
 ## Disclaimer
 
 General fitness and nutrition guidance, not medical advice. See a doctor or registered dietitian for medical conditions, pregnancy, injuries or eating concerns.
+
+## Made for India
+
+- **Food database:** 414 foods from every region (North, South, Bengali, Gujarati, Maharashtrian, North-East), plus vrat foods and thalis. Values are estimates for a typical home serving, not copied from the IFCT tables. `tools/enrich_foods.py` rebuilds `static/foods.json`.
+- **Portions:** katori, small katori, large bowl, ladle and serving spoon; small, medium or large roti; glass, tumbler and cup; cup or plate of rice.
+- **Diet types:** vegetarian, eggetarian, Jain (no onion, garlic or root vegetables), sattvic, vegan and non-vegetarian. Search shows only foods that fit, with a "Show all foods" switch.
+- **Health modes (Me screen):** diabetes-friendly (carbs about 50%, protein at least 20%, after ICMR-INDIAB 2023), PCOS (carbs about 40%, protein 25%) and thyroid. They show a carb budget per meal and lower-GI swaps. They turn on when you type the condition and can be turned off.
+- **Festival fasts:** Navratri, Ekadashi, Shravan Somvar, Karva Chauth and Ramadan, each with suitable foods, safety notes and a timer where it applies.
+- **Voice:** a mic in Describe and Coach (Hindi or English). It works in Chrome and the Claude desktop app. In the Claude phone apps, use the keyboard mic instead.
+- **Read-aloud workout cues:** speaks when rest is over and names the next set.
+- **Language:** Hindi menus. Claude answers in Hindi, Tamil, Telugu, Bengali or Marathi.
+- **Budget meal plans** in rupees per day, with seasonal produce for your region.
+- **Ready-made programmes:** home starter (no equipment), home fat-loss circuit, and yoga and mobility.
+- **Also:** tiffin templates (save a meal and log it again in one tap), "ordered in or eaten out" estimates, and a Hot day switch that adds 500 ml to the water goal.
+- **Not done yet:** family profiles. They need separate storage per person, which is a larger change.
