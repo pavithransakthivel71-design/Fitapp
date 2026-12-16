@@ -216,6 +216,7 @@ def summarise_state(state, n_days=7):
                 {"name": w.get("name"), "sets_done": sum(1 for e in w.get("exercises", []) for s in e.get("sets", []) if s.get("done"))}
                 for w in v.get("workouts", [])
             ],
+            "cardio": [{"type": c.get("type"), "min": c.get("min")} for c in v.get("cardio", [])],
         }
     return json.dumps(
         {

@@ -6,7 +6,8 @@ A local gym, health and diet app. It runs on your own PC at `http://127.0.0.1:87
 
 - **Today:** calories-left ring and macro bars, a week navigator for viewing or editing past days, a daily health score (calories, protein, water, steps, sleep, activity), intermittent fasting timer (12:12 to 18:6) with streaks, daily habit checklist with streaks, water, sleep and steps against your goals.
 - **Food:** a diary split into Breakfast, Lunch, Snacks and Dinner. Search a built-in database of about 160 Indian and everyday foods with serving sizes, or use favourites and recent foods. Claude can also count a described meal, a meal photo, or a scanned nutrition label (with a good / okay / limit verdict and better options). AI recipe ideas from what you have, a recipe book, and AI day meal plans with a grocery list.
-- **Train:** AI-generated weekly plans, a live workout logger with a rest timer, AI form tips, personal records, a 1RM calculator and history.
+- **Train:** AI-generated weekly plans, or an empty workout built as you go (weights, bodyweight or timed exercises), a live logger with a rest timer, AI form tips, personal records, a 1RM calculator, cardio logging (walk, run, cycle, swim, yoga and more, with estimated calories), and a history you can correct or delete.
+- **Fixing mistakes:** tap any logged food to change its portion, macros or meal, delete with Undo, copy yesterday's meal into today, keep your own foods in My foods, log or delete weigh-ins for any date.
 - **Coach:** 7- and 30-day progress reports, an AI weekly review or monthly report, and a chat coach that knows your profile and recent logs.
 - **Me:** targets (BMR, TDEE, macros, water), steps and sleep goals, weight trend chart, body measurements (waist-to-height and waist-to-hip ratios), habit editor, reminders (water, meals, weigh-in, shown while the app is open), backup and restore.
 
@@ -59,7 +60,8 @@ The same app also runs as a private Claude artifact, visible only to its owner. 
 
 - AI features run on the owner's own Claude plan through the artifact (Claude asks once to allow it).
 - Data is saved to the owner's private area of the artifact's database, not shared with anyone.
-- Backup copies the data as text (artifacts can't download files). Restore accepts a backup file from either edition.
+- Phone and PC stay in step while both are open: each section and each day is saved separately, changes from the other device appear live, and if both change the same day at once their meals, workouts and cardio are merged.
+- Backup copies the data as text (artifacts can't download files). Restore accepts a backup file or pasted backup text from either edition.
 
 To update it after changing the app:
 
