@@ -111,6 +111,8 @@ async function load(){
  fetch('foods.json').then(r=>r.json()).then(a=>{FOODS=a.map(x=>({n:x[0],s:x[1],k:x[2],p:x[3],c:x[4],f:x[5],cat:x[6],r:x[7],t:x[8],u:x[9]}))}).catch(()=>{});
 }
 function save(){if(S.sample)return;famSync();clearTimeout(saveT);saveT=setTimeout(flush,600)}
+/* save at once when the app is hidden or closed, so a change made just before leaving is not lost */
+function flushNow(){if(loaded&&saveT){flush()}}addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow()});
 function flush(){
  clearTimeout(saveT);
  if(S.sample)return chain;

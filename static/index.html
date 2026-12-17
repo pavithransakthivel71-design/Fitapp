@@ -395,6 +395,8 @@ async function load(){
  fetch('/api/status').then(r=>r.json()).then(j=>{SK=j.skills||[];if(tab==='me'||tab==='coach')render()}).catch(()=>{});
 }
 function save(){if(S.sample)return;famSync();dirty=true;clearTimeout(saveT);saveT=setTimeout(flush,400)}
+/* save at once when the app is hidden or closed, so a change made just before leaving is not lost */
+function flushNow(){if(dirty)flush()}addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow()});
 async function flush(){clearTimeout(saveT);dirty=false;if(S.sample)return;try{await fetch('/api/state?p='+who,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(S)})}catch{dirty=true;S.meta&&(S.meta.saveFail=(S.meta.saveFail||0)+1);toast('Could not save. Is the server running?')}}
 /* family: each person has their own file on this PC */
 function famSave(){fetch('/api/family',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(FAM)}).catch(()=>toast('Could not save the family list. Is the server running?'))}

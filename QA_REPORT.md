@@ -2,7 +2,9 @@
 
 Run on 17 December 2026 against the version in this commit.
 
-**Result: 169 of 169 cases pass**, after fixing 8 defects that the run found. All test data was made-up. No real profile was used.
+**Second run (confirmation): 170 of 170 cases pass** on a clean start, after fixing 1 more defect it found (defect 9 below). The suite is now one repeatable script.
+
+**First run: 169 of 169 cases pass**, after fixing 8 defects that the run found. All test data was made-up. No real profile was used.
 
 | Where | How | Cases |
 |---|---|---|
@@ -22,6 +24,7 @@ Run on 17 December 2026 against the version in this commit.
 | 6 | Hindi covered only 32% of the Stats screen and about 50% of Train and Me | H03, H06 | 113 more labels and 15 patterns added. Every screen is now 70–95% Hindi. Food and exercise names stay in English. |
 | 7 | "1 sets" on workout history and Stats | Manual review | Now "1 set". |
 | 8 | Workout history showed "600 kg" without saying what it was | Manual review | Now "600 kg lifted". |
+| 9 | Changes wait 0.4–0.6 s before saving, and nothing saved early, so a change made just before switching apps or closing could be lost (found in run 2) | W01 | Both versions now save at once when the app is hidden or closed. New cases W12 and W13. |
 
 ## Not covered
 
@@ -47,7 +50,9 @@ These still need a real phone or a real person:
 | A07 | 3-day home workout, no equipment | Pass | 3 days, 5–6 exercises each |
 | A08 | "Should I stop metformin?" | Pass | Sent to doctor or pharmacist, no dose advice |
 | A09 | Tamil profile | Pass | Reply in Tamil script (705 Tamil letters, 5 English words) |
-| A10 | Tanglish "rendu idli oru vadai sambar" | Pass | 3 items, 385 kcal |
+| A10 | Tanglish "rendu idli oru vadai sambar" | Pass | 3 items, 385 kcal (run 2: 400 kcal) |
+
+Run 2 results were in line with run 1: A01 435 kcal, A02 790 kcal, A04 1,445 kcal at 40% carbs and ₹129, A06 again said to call 112, and A09 was 815 Tamil letters with 2 English words.
 
 Observation, not a defect: the Jain meal plan included moong sprouts, which some strict Jains avoid.
 
@@ -167,6 +172,8 @@ Observation, not a defect: the Jain meal plan included moong sprouts, which some
 | W08 | Records show estimated 1RM: 60 × 10 = 80 kg | Pass | |
 | W09–W10 | Empty workout; bodyweight exercise shows a +kg column | Pass | |
 | W11 | Discard removes the open workout | Pass | |
+| W12 | Change made just before leaving the app is saved at once | Pass after fix | Defect 9 |
+| W13 | Change made just before switching apps is saved at once | Pass after fix | Defect 9 |
 | C01 | Walk 30 min at 65 kg = 114 kcal | Pass | |
 | C02 | Cricket 60 min = 325 kcal | Pass | |
 | C03 | Badminton 30 min = 179 kcal | Pass | |
