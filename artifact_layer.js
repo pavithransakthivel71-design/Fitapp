@@ -123,7 +123,7 @@ function flush(){
  if(!jobs.length)return chain;
  for(const [k,j] of jobs){if(j===null)delete RAW[px+k];else RAW[px+k]=j}
  chain=chain.then(()=>Promise.all(jobs.map(([k,j])=>{const ref=DB.doc(BASE+'/'+px+k);return j===null?ref.delete():ref.set({json:j})})))
-  .catch(()=>{for(const [k] of jobs)delete sd[k];toast('Could not save to your account. It will retry on your next change.')});
+  .catch(()=>{for(const [k] of jobs)delete sd[k];if(S.meta)S.meta.saveFail=(S.meta.saveFail||0)+1;toast('Could not save to your account. It will retry on your next change.')});
  return chain;
 }
 
@@ -142,6 +142,7 @@ function dataUrlBlob(u){const [h,b]=u.split(','),t=(h.match(/data:([^;]+)/)||[])
 function aiError(e){
  const c=e?.code;
  if(c==='not_granted'||c==='sampling_disabled'||c==='not_declared'||c==='capability_disabled'){authBad=true;render();return 'Claude access is off for this page. Reload and choose Allow to use AI features.'}
+ if(c==='rate_limited'&&e.reason==='usage_limit'&&S.meta){S.meta.limit=(S.meta.limit||0)+1;save()}
  if(c==='rate_limited')return e.reason==='usage_limit'?'You have reached your Claude usage limit. Try again later.':'Too many AI requests at once. Wait a moment and try again.';
  if(c==='session_expired')return 'Your Claude session expired. Sign in again and reload.';
  if(c==='images_unavailable')return 'Photos cannot be sent to Claude in this view. Describe the food instead.';

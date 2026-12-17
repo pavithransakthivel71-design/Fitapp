@@ -111,3 +111,22 @@ Add up to 8 adults (18 or over) in Me → Family. Each person has their own prof
 - **Claude artifact:** the main profile keeps its documents as before. A member's documents are named `m-<id>-…`, and the list of people is the `family` document.
 - **This PC:** the main profile stays in `data/state.json`. Members are in `data/people/<id>.json`, and the list is in `data/family.json`.
 - **Removing someone** deletes all of their data. Download a backup from their profile first if they might want it.
+
+## Stats
+
+**Today → All stats**, or **Me → See all your stats**, covers the last 7, 30 or 90 days:
+
+- **Nutrition:** days on target (±10%), protein per kg and per main meal, carb/protein/fat split against your target, top 5 calorie sources, and how often you eat out or have fried food, sweets or sugary chai. It flags carb-heavy eating.
+- **Meal timing:** dinners after 9 pm, eating window, and fasting hours.
+- **Body:** 7-day average weight, rate per week, projected goal date (set a goal weight in your profile), a plateau alert, and waist-to-height.
+- **Training:** weekly sets per muscle, estimated 1-rep max, cardio minutes against WHO's 150 a week, and a weekly streak.
+- **Lifestyle:** steps, sleep and how regular it is, water and habit completion, and the health score trend.
+- **App health:** kept in your own data only and never sent anywhere. Covers AI estimates kept as is, time to log a meal, save failures, Claude usage-limit hits, and searches that found nothing.
+
+Other changes:
+
+- Carbs are capped at 55% of calories by default (40% for PCOS, 50% for diabetes).
+- Height can be typed as 5'8, 5.8 or 173.
+- Food search understands spelling variants (dosai, idly, chapathi, dahi, chaas, biriyani, panner and more).
+- Cricket and badminton are now cardio options.
+- Pop-ups appear above the tab bar, so they no longer cover the calories number.
