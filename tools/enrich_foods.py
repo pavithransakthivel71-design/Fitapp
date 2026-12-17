@@ -76,7 +76,7 @@ def auto_tags(name, cat):
         t.add("o")
     if has(name, ROOT_VEG):
         t.add("r")
-    if "v" in t and has(name, VRAT) and not has(name, r"chips|fries|aloo sabzi|aloo gobi|aloo paratha"):
+    if "v" in t and "o" not in t and has(name, VRAT) and not has(name, r"chips|fries|aloo sabzi|aloo gobi|aloo paratha|rice|thali|meals|raita|kadhi|lassi"):
         t.add("f")
     if has(name, HIGH) and not has(name, r"brown rice"):
         t.add("h")
