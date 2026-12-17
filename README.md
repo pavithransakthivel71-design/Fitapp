@@ -103,4 +103,11 @@ General fitness and nutrition guidance, not medical advice. See a doctor or regi
 - **Budget meal plans** in rupees per day, with seasonal produce for your region.
 - **Ready-made programmes:** home starter (no equipment), home fat-loss circuit, and yoga and mobility.
 - **Also:** tiffin templates (save a meal and log it again in one tap), "ordered in or eaten out" estimates, and a Hot day switch that adds 500 ml to the water goal.
-- **Not done yet:** family profiles. They need separate storage per person, which is a larger change.
+
+## Family profiles
+
+Add up to 8 adults (18 or over) in Me → Family. Each person has their own profile, targets, logs, plans, measurements and coach chat, and the AI only sees the person you are viewing. Each device remembers whose profile it shows.
+
+- **Claude artifact:** the main profile keeps its documents as before. A member's documents are named `m-<id>-…`, and the list of people is the `family` document.
+- **This PC:** the main profile stays in `data/state.json`. Members are in `data/people/<id>.json`, and the list is in `data/family.json`.
+- **Removing someone** deletes all of their data. Download a backup from their profile first if they might want it.

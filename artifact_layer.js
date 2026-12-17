@@ -2,7 +2,37 @@
 const SKD=JSON.parse(document.getElementById('skillData').textContent);
 SK=SKD.list;
 const LS='ironfuel-state',HAS_CLAUDE=!!window.claude?.use;
-let DB=null,BASE='',store='local',savedDocs={},mine={},wroteAt={},chain=Promise.resolve(),sampleFn,loaded=false;
+let DB=null,BASE='',store='local',savedDocs={},mine={},wroteAt={},chain=Promise.resolve(),sampleFn,loaded=false,RAW={};
+/* Family: the main profile keeps its documents as they were; each member's carry the prefix m-<id>- */
+const PFX=id=>id==='me'?'':'m-'+id+'-';
+function ownOf(R,id){const o={},p=PFX(id);for(const k in R){if(p){if(k.startsWith(p))o[k.slice(p.length)]=R[k]}else if(!k.startsWith('m-')&&k!=='family')o[k]=R[k]}return o}
+function readFam(){let f=null;try{f=JSON.parse(RAW.family||localStorage.getItem('ironfuel-family')||'null')}catch{}FAM=f?.people?.length?f:{people:[{id:'me',name:''}]};if(!FAM.people.some(p=>p.id==='me'))FAM.people.unshift({id:'me',name:''})}
+function pickWho(){let w=null;try{w=localStorage.getItem('ironfuel-person')}catch{}who=FAM.people.some(p=>p.id===w)?w:'me'}
+function famSave(){const j=JSON.stringify(FAM);try{localStorage.setItem('ironfuel-family',j)}catch{}if(store!=='db')return;RAW.family=j;chain=chain.then(()=>DB.doc(BASE+'/family').set({json:j})).catch(()=>toast('Could not save the family list. Try again.'))}
+/* the person's documents become S */
+function fromDocs(R){
+ S={days:{}};savedDocs={};mine={};wroteAt={};
+ if(R.core){try{const c=JSON.parse(R.core);delete c.days;Object.assign(S,c)}catch{}savedDocs.core=R.core} /* first edition kept one big document */
+ for(const k of Object.keys(R).sort()){if(k==='core')continue;try{putDoc(k,JSON.parse(R[k]));savedDocs[k]=R[k]}catch{}}
+}
+async function famSwitch(id,noFlush){
+ if(id===who||!FAM.people.some(p=>p.id===id))return;
+ if(!noFlush)await flush();
+ who=id;try{localStorage.setItem('ironfuel-person',id)}catch{}
+ if(store==='db')fromDocs(ownOf(RAW,id));else{try{S=JSON.parse(localStorage.getItem(LSK())||'{}')}catch{S={}}}
+ if(!S.profile)S={profile:blankProfile()};
+ normalise();cur=today();if(sheet.open)closeSheet();go('today');
+}
+async function famRemove(id){
+ if(id==='me')return;
+ if(who===id)await famSwitch('me');
+ FAM.people=FAM.people.filter(p=>p.id!==id);famSave();
+ try{localStorage.removeItem('ironfuel-state-'+id);localStorage.removeItem('ironfuel-state-'+id+'-pending')}catch{}
+ if(store!=='db')return;
+ const ks=Object.keys(RAW).filter(k=>k.startsWith(PFX(id)));ks.forEach(k=>delete RAW[k]);
+ chain=chain.then(()=>Promise.all(ks.map(k=>DB.doc(BASE+'/'+k).delete()))).catch(()=>toast('Some of their data could not be deleted. Try again.'));
+ await chain;
+}
 const CH=50; /* coach chat is kept whole, 50 messages per document */
 const within=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
 function storeNote(){
@@ -32,8 +62,11 @@ function mergePending(L){
 function readSnap(sn){const m={};for(const d of sn.docs){const k=d.id??d.ref?.id,j=d.data()?.json;if(k&&typeof j==='string')m[k]=j}return m}
 /* Changes saved by another device arrive here while the page is open. */
 function applyRemote(sn){
- if(!loaded||S.sample||sn.metadata?.fromCache||sn.metadata?.hasPendingWrites)return;
- const R=readSnap(sn),local=docsOf(S);let changed=false,merged=false;
+ if(!loaded||sn.metadata?.fromCache||sn.metadata?.hasPendingWrites)return;
+ const fam0=RAW.family;RAW=readSnap(sn);
+ if(RAW.family!==fam0){readFam();if(!FAM.people.some(p=>p.id===who)){famSwitch('me',true);toast('That profile was removed on another device');return}if(!S.sample)softRender()}
+ if(S.sample)return;
+ const R=ownOf(RAW,who),local=docsOf(S);let changed=false,merged=false;
  for(const k in R){
   if(k==='core'||R[k]===savedDocs[k]||mine[k]?.includes(R[k]))continue;
   let rv;try{rv=JSON.parse(R[k])}catch{continue}
@@ -65,13 +98,11 @@ async function load(){
  let got=null;
  try{got=await openDb()}catch{got=null}
  if(got){
-  DB=got.db;BASE=got.base;store='db';const R=readSnap(got.snap);S={days:{}};
-  if(R.core){try{const c=JSON.parse(R.core);delete c.days;Object.assign(S,c)}catch{}savedDocs.core=R.core} /* first edition kept one big document */
-  for(const k of Object.keys(R).sort()){if(k==='core')continue;try{putDoc(k,JSON.parse(R[k]));savedDocs[k]=R[k]}catch{}}
-  let L=null;try{if(localStorage.getItem(LS+'-pending'))L=JSON.parse(localStorage.getItem(LS)||'null')}catch{}
+  DB=got.db;BASE=got.base;store='db';RAW=readSnap(got.snap);readFam();pickWho();fromDocs(ownOf(RAW,who));
+  let L=null;try{if(localStorage.getItem(LSK()+'-pending'))L=JSON.parse(localStorage.getItem(LSK())||'null')}catch{}
   if(L?.profile&&!L.sample){mergePending(L);setTimeout(()=>toast('Changes saved on this device while offline were added to your account'),800)}
-  try{localStorage.removeItem(LS+'-pending')}catch{}
- }else{try{S=JSON.parse(localStorage.getItem(LS)||'{}')}catch{S={}}}
+  try{localStorage.removeItem(LSK()+'-pending')}catch{}
+ }else{readFam();pickWho();try{S=JSON.parse(localStorage.getItem(LSK())||'{}')}catch{S={}}}
  if(!S.profile)S={profile:blankProfile()};
  normalise();
  loaded=true;
@@ -79,19 +110,20 @@ async function load(){
  go(location.hash.slice(1)||'today');
  fetch('foods.json').then(r=>r.json()).then(a=>{FOODS=a.map(x=>({n:x[0],s:x[1],k:x[2],p:x[3],c:x[4],f:x[5],cat:x[6],r:x[7],t:x[8],u:x[9]}))}).catch(()=>{});
 }
-function save(){if(S.sample)return;clearTimeout(saveT);saveT=setTimeout(flush,600)}
+function save(){if(S.sample)return;famSync();clearTimeout(saveT);saveT=setTimeout(flush,600)}
 function flush(){
  clearTimeout(saveT);
  if(S.sample)return chain;
  /* every device keeps its own latest copy too */
- try{localStorage.setItem(LS,JSON.stringify(S));if(store!=='db'&&HAS_CLAUDE)localStorage.setItem(LS+'-pending','1')}catch{}
+ try{localStorage.setItem(LSK(),JSON.stringify(S));if(store!=='db'&&HAS_CLAUDE)localStorage.setItem(LSK()+'-pending','1')}catch{}
  if(store!=='db')return Promise.resolve();
- const docs=docsOf(S),jobs=[];
- for(const k in docs){const j=JSON.stringify(docs[k]);if(savedDocs[k]!==j){savedDocs[k]=j;(mine[k]??=[]).push(j);mine[k]=mine[k].slice(-5);wroteAt[k]=Date.now();jobs.push([k,j])}}
- for(const k in savedDocs)if(!(k in docs)){delete savedDocs[k];wroteAt[k]=Date.now();jobs.push([k,null])}
+ const docs=docsOf(S),jobs=[],px=PFX(who),sd=savedDocs;
+ for(const k in docs){const j=JSON.stringify(docs[k]);if(sd[k]!==j){sd[k]=j;(mine[k]??=[]).push(j);mine[k]=mine[k].slice(-5);wroteAt[k]=Date.now();jobs.push([k,j])}}
+ for(const k in sd)if(!(k in docs)){delete sd[k];wroteAt[k]=Date.now();jobs.push([k,null])}
  if(!jobs.length)return chain;
- chain=chain.then(()=>Promise.all(jobs.map(([k,j])=>{const ref=DB.doc(BASE+'/'+k);return j===null?ref.delete():ref.set({json:j})})))
-  .catch(()=>{for(const [k] of jobs)delete savedDocs[k];toast('Could not save to your account. It will retry on your next change.')});
+ for(const [k,j] of jobs){if(j===null)delete RAW[px+k];else RAW[px+k]=j}
+ chain=chain.then(()=>Promise.all(jobs.map(([k,j])=>{const ref=DB.doc(BASE+'/'+px+k);return j===null?ref.delete():ref.set({json:j})})))
+  .catch(()=>{for(const [k] of jobs)delete sd[k];toast('Could not save to your account. It will retry on your next change.')});
  return chain;
 }
 

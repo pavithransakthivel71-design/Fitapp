@@ -239,7 +239,10 @@ const fmt=v=>num(v).toLocaleString();
 const hm=(d=new Date())=>pad(d.getHours())+':'+pad(d.getMinutes());
 const pct=(v,t)=>Math.min(100,t?v/t*100:0);
 
-let S={},tab='today',cur=dkey(),saveT=null,restEnd=0,restTick=null,authBad=false,SK=[],planDay=0,FOODS=[],addSlot='Breakfast',pending=null,picked=null,rp=7,editing=null,undoFn=null,preDemo=null,dirty=false,needRender=false;
+let S={},tab='today',cur=dkey(),saveT=null,restEnd=0,restTick=null,authBad=false,SK=[],planDay=0,FOODS=[],addSlot='Breakfast',pending=null,picked=null,rp=7,editing=null,undoFn=null,preDemo=null,dirty=false,needRender=false,FAM={people:[{id:'me',name:''}]},who='me',famDelId=null;
+const LSK=()=>'ironfuel-state'+(who==='me'?'':'-'+who);
+const famName=p=>(p.id===who?S.profile?.name:'')||p.name||(p.id==='me'?'Main profile':'Family member');
+function famSync(){const e=FAM.people.find(p=>p.id===who),n=String(S.profile?.name||'').trim();if(e&&n&&e.name!==n){e.name=n;famSave()}}
 const SLOTS=['Breakfast','Lunch','Snacks','Dinner'];
 
 /* ---------- icons ---------- */
@@ -379,7 +382,10 @@ function normalise(){
 
 /* ---------- storage & AI ---------- */
 async function load(){
- try{const r=await fetch('/api/state');S=await r.json()}catch{S={}}
+ try{const f=await (await fetch('/api/family')).json();if(f?.people?.length)FAM=f}catch{}
+ if(!FAM.people.some(p=>p.id==='me'))FAM.people.unshift({id:'me',name:''});
+ try{const w=localStorage.getItem('ironfuel-person');who=FAM.people.some(p=>p.id===w)?w:'me'}catch{}
+ try{const r=await fetch('/api/state?p='+who);S=await r.json()}catch{S={}}
  if(!S.profile)S={profile:blankProfile()};
  normalise();
  await flush();
@@ -387,15 +393,19 @@ async function load(){
  fetch('/foods.json').then(r=>r.json()).then(a=>{FOODS=a.map(x=>({n:x[0],s:x[1],k:x[2],p:x[3],c:x[4],f:x[5],cat:x[6],r:x[7],t:x[8],u:x[9]}))}).catch(()=>{});
  fetch('/api/status').then(r=>r.json()).then(j=>{SK=j.skills||[];if(tab==='me'||tab==='coach')render()}).catch(()=>{});
 }
-function save(){if(S.sample)return;dirty=true;clearTimeout(saveT);saveT=setTimeout(flush,400)}
-async function flush(){clearTimeout(saveT);dirty=false;if(S.sample)return;try{await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(S)})}catch{dirty=true;toast('Could not save. Is the server running?')}}
+function save(){if(S.sample)return;famSync();dirty=true;clearTimeout(saveT);saveT=setTimeout(flush,400)}
+async function flush(){clearTimeout(saveT);dirty=false;if(S.sample)return;try{await fetch('/api/state?p='+who,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(S)})}catch{dirty=true;toast('Could not save. Is the server running?')}}
+/* family: each person has their own file on this PC */
+function famSave(){fetch('/api/family',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(FAM)}).catch(()=>toast('Could not save the family list. Is the server running?'))}
+async function famSwitch(id){if(id===who||!FAM.people.some(p=>p.id===id))return;await flush();who=id;try{localStorage.setItem('ironfuel-person',id)}catch{}try{S=await (await fetch('/api/state?p='+id)).json()}catch{S={}}if(!S.profile)S={profile:blankProfile()};normalise();cur=today();go('today')}
+async function famRemove(id){if(id==='me')return;if(who===id)await famSwitch('me');FAM.people=FAM.people.filter(p=>p.id!==id);famSave();try{await fetch('/api/state?p='+id,{method:'DELETE'})}catch{toast('Could not delete their file. Is the server running?')}}
 /* another device (phone on --lan) may have saved: reload when this tab comes back, unless we have unsaved edits */
-document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible'||dirty||S.sample||sheet.open||active())return;try{const j=await (await fetch('/api/state')).json();if(!dirty&&j.profile&&JSON.stringify(j)!==JSON.stringify(S)){S=j;normalise();softRender()}}catch{}});
+document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible'||!S.days||dirty||S.sample||sheet.open||active())return;try{const w=who,j=await (await fetch('/api/state?p='+w)).json();if(!dirty&&w===who&&j.profile&&JSON.stringify(j)!==JSON.stringify(S)){S=j;normalise();softRender()}}catch{}});
 async function ai(skill,payload={}){
  if(!S.consent)throw new Error(S.sample?'AI is off in the demo. Tap Start my own log to use it.':'Set up IronFuel and accept the privacy notice first (Today screen).');
  await flush();
  let j;
- try{const r=await fetch('/api/ai/'+skill,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});j=await r.json()}
+ try{const r=await fetch('/api/ai/'+skill+'?p='+who,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});j=await r.json()}
  catch{throw new Error('Server not reachable. Is server.py running?')}
  if(!j.ok){if(j.code==='auth'){authBad=true;render()}throw new Error(j.error||'Claude failed')}
  authBad=false;
@@ -419,7 +429,7 @@ function banners(){
  return h;
 }
 const initials=()=>(S.profile.name||'Me').trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();
-function topbar(title,sub){return `<div class="bar"><div><small>${esc(sub)}</small><h1>${esc(title)}</h1></div><button class="av" data-tab="me" aria-label="Profile and settings">${esc(initials())}</button></div>`}
+function topbar(title,sub){return `<div class="bar"><div><small>${esc(sub)}${FAM.people.length>1&&!S.sample?' · '+esc(famName({id:who})):''}</small><h1>${esc(title)}</h1></div><button class="av" data-tab="me" aria-label="Profile and settings">${esc(initials())}</button></div>`}
 function weekStrip(){
  const t=today(),mon=shift(cur,-((pdate(cur).getDay()+6)%7));
  const nextMon=shift(mon,7);
@@ -606,7 +616,7 @@ function vMe(){
  const p=S.profile,t=S.targets,g=S.goals;
  $('#hero').innerHTML=`<div class="wrap pagehead"><div class="bar"><div><small>Profile and settings</small><h1>${esc(p.name||'You')}</h1></div><button class="btn sm" style="background:#2a2d52;color:#fff" data-tab="today">Done</button></div><p>${esc(p.age||'')} yrs · ${esc(p.height||'')} cm · ${esc(p.weight||'')} kg · goal: ${esc(t.goal)}</p></div>`;
  const T=[['Target',t.kcal,'kcal','var(--acc)'],['Protein',t.p,'g','var(--pro)'],['Carbs',t.c,'g','var(--carb)'],['Fat',t.f,'g','var(--fat)'],['TDEE',t.tdee,'kcal',''],['BMR',t.bmr,'kcal',''],['BMI',t.bmi,t.bmiCat,t.bmiCat==='healthy'?'var(--ok)':t.bmiCat==='underweight'?'var(--carb)':'var(--acc)'],['Water',t.water,'ml','var(--h2o)']];
- return banners()+`<div class="card"><h2 style="margin-bottom:12px">Daily targets</h2><div class="g4">${T.map(x=>`<div class="ex" style="margin:0;padding:12px"><span class="muted">${x[0]}</span><div class="num" style="font-size:24px;font-weight:800;color:${x[3]||'inherit'}">${x[1].toLocaleString()}<span class="muted" style="font-size:13px"> ${x[2]}</span></div></div>`).join('')}</div><p class="muted" style="margin-top:10px">Mifflin-St Jeor BMR × activity, ${({lose:'−500',recomp:'−200',maintain:'±0',gain:'+300'})[t.goal]} kcal for your goal, protein ${t.pk} g per kg of ${t.ref<(+p.weight||70)?`a ${t.ref} kg reference weight (your weight at BMI 23)`:'body weight'}, fat 25%. BMI uses the Indian cut-offs: 23 overweight, 25 obese.${t.careful?' <b>No calorie deficit is set because you are under 18, pregnant or breastfeeding.</b>':''}${mode('diabetes')||mode('pcos')?` ${mode('pcos')?'PCOS':'Diabetes-friendly'} mode: carbs capped at ${mode('pcos')?40:50}% and protein at least ${mode('pcos')?25:20}%, about ${t.cpm} g carbs per main meal.`:''}${String(p.conditions||'').trim()?' <b>You listed a medical condition: check diet and training changes with your doctor.</b>':''}</p>
+ return banners()+famCard()+`<div class="card"><h2 style="margin-bottom:12px">Daily targets</h2><div class="g4">${T.map(x=>`<div class="ex" style="margin:0;padding:12px"><span class="muted">${x[0]}</span><div class="num" style="font-size:24px;font-weight:800;color:${x[3]||'inherit'}">${x[1].toLocaleString()}<span class="muted" style="font-size:13px"> ${x[2]}</span></div></div>`).join('')}</div><p class="muted" style="margin-top:10px">Mifflin-St Jeor BMR × activity, ${({lose:'−500',recomp:'−200',maintain:'±0',gain:'+300'})[t.goal]} kcal for your goal, protein ${t.pk} g per kg of ${t.ref<(+p.weight||70)?`a ${t.ref} kg reference weight (your weight at BMI 23)`:'body weight'}, fat 25%. BMI uses the Indian cut-offs: 23 overweight, 25 obese.${t.careful?' <b>No calorie deficit is set because you are under 18, pregnant or breastfeeding.</b>':''}${mode('diabetes')||mode('pcos')?` ${mode('pcos')?'PCOS':'Diabetes-friendly'} mode: carbs capped at ${mode('pcos')?40:50}% and protein at least ${mode('pcos')?25:20}%, about ${t.cpm} g carbs per main meal.`:''}${String(p.conditions||'').trim()?' <b>You listed a medical condition: check diet and training changes with your doctor.</b>':''}</p>
  <div class="g2" style="margin-top:10px"><div><label for="gSteps">Daily steps goal</label><input id="gSteps" type="number" inputmode="numeric" data-goal="steps" value="${g.steps}"></div><div><label for="gSleep">Sleep goal (h)</label><input id="gSleep" type="number" step="0.5" inputmode="decimal" data-goal="sleep" value="${g.sleep}"></div></div></div>
  <div class="card"><h2 style="margin-bottom:8px">Weight</h2>${weightChart()}<div class="composer" style="margin-top:12px"><input id="wIn" type="number" step="0.1" inputmode="decimal" placeholder="Today's weight (kg)"><button class="btn pri" style="width:auto;padding:0 18px" data-act="logW">Log</button></div><button class="btn sm ghost" style="margin-top:8px" data-act="weighIn">Log for another date</button>${S.weights.length?`<details style="margin-top:10px"><summary class="muted" style="cursor:pointer;padding:6px 0">All weigh-ins (${S.weights.length})</summary><div class="list">${S.weights.slice(-20).reverse().map(w=>`<div><span>${esc(w.date)}</span><span class="row" style="flex-wrap:nowrap"><b>${esc(w.kg)} kg</b><button class="btn sm ghost icon" data-act="delW" data-d="${esc(w.date)}" aria-label="Delete weigh-in on ${esc(w.date)}">${I.x}</button></span></div>`).join('')}</div></details>`:''}</div>
  ${vBody()}
@@ -760,15 +770,15 @@ const A={
  fresh(){S=preDemo?.profile?preDemo:{profile:blankProfile()};preDemo=null;normalise();go('today');if(!S.consent)A.setup()},
  sampleView(){preDemo=S;S=seed();normalise();go('today');toast('Demo data: nothing you change is saved')},
  privacy(){openSheet(`<h2>How IronFuel uses your data</h2>${privacyHtml()}<button class="btn ghost wide" style="margin-top:12px" data-act="close">Close</button>`)},
- setup(){const keys=['name','sex','age','height','weight','activity','goal','preg','conditions','diet','region'];openSheet(`<h2>Set up IronFuel</h2><p class="muted">Your targets are worked out from this. You can change it later in Me.</p><div class="g2">${PF.filter(f=>keys.includes(f[0])).map(([k,l,ty,ph])=>pfField(k,l,ty,ph,'su_')).join('')}</div><h3 style="margin:16px 0 4px">How your data is used</h3>${privacyHtml()}<div class="switch" style="margin-top:10px;gap:12px;justify-content:flex-start"><input type="checkbox" id="suOk" aria-describedby="suErr" style="width:22px;min-height:22px;flex:none"><label for="suOk" style="margin:0;font-size:15px;color:var(--ink)">I am 18 or over, I have read this, and I agree to IronFuel keeping and using my data as described.</label></div><p class="muted" id="suErr" role="alert" style="color:var(--acc);min-height:20px"></p><div class="g2"><button class="btn ghost" data-act="close">Later</button><button class="btn pri" data-act="setupSave">Start</button></div>`)},
+ setup(){const keys=['name','sex','age','height','weight','activity','goal','preg','conditions','diet','region'];openSheet(`<h2>Set up IronFuel</h2><p class="muted">Your targets are worked out from this. You can change it later in Me.</p><div class="g2">${PF.filter(f=>keys.includes(f[0])).map(([k,l,ty,ph])=>pfField(k,l,ty,ph,'su_')).join('')}</div><h3 style="margin:16px 0 4px">How your data is used</h3>${privacyHtml()}<div class="switch" style="margin-top:10px;gap:12px;justify-content:flex-start"><input type="checkbox" id="suOk" aria-describedby="suErr" style="width:22px;min-height:22px;flex:none"><label for="suOk" style="margin:0;font-size:15px;color:var(--ink)">${who==='me'?'I am 18 or over, I have read this, and I agree to IronFuel keeping and using my data as described.':'This person is 18 or over, has read this, and agrees to IronFuel keeping and using their data as described.'}</label></div><p class="muted" id="suErr" role="alert" style="color:var(--acc);min-height:20px"></p><div class="g2"><button class="btn ghost" data-act="close">Later</button><button class="btn pri" data-act="setupSave">Start</button></div>`)},
  setupSave(){const v={};document.querySelectorAll('[data-su]').forEach(e=>v[e.dataset.su]=e.type==='number'?+e.value:e.value.trim());const err=m=>{$('#suErr').textContent=m};
   if(!(v.age>=18&&v.age<=100))return err('IronFuel is for adults 18 and over. Enter your age.');
   if(!(v.height>=120&&v.height<=230))return err('Enter your height in cm, between 120 and 230 (5 ft 8 in = 173 cm).');
   if(!(v.weight>=30&&v.weight<=250))return err('Enter your weight in kg, between 30 and 250.');
   if(!$('#suOk').checked)return err('Tick the box to agree before you start.');
   delete S.sample;S.profile={...S.profile,...v};S.consent={v:1,at:new Date().toISOString()};normalise();closeSheet();save();render();toast(v.name?`Welcome, ${v.name}`:'You are all set')},
- wipe(){confirmBox('Delete everything IronFuel has saved about you: profile, logs, plans, measurements, chat and the copy on this device? This withdraws your consent and cannot be undone. Download a backup first if you might want it.','Delete everything','wipe2')},
- wipe2(){S={profile:blankProfile()};normalise();try{localStorage.removeItem('ironfuel-state');localStorage.removeItem('ironfuel-state-pending')}catch{}closeSheet();save();go('today');toast('All your data was deleted')},
+ wipe(){confirmBox((who==='me'?'':`This is ${famName({id:who})}'s profile. `)+'Delete everything IronFuel has saved about you: profile, logs, plans, measurements, chat and the copy on this device? This withdraws your consent and cannot be undone. Download a backup first if you might want it.','Delete everything','wipe2')},
+ wipe2(){S={profile:blankProfile()};normalise();try{localStorage.removeItem(LSK());localStorage.removeItem(LSK()+'-pending')}catch{}closeSheet();save();go('today');toast('All your data was deleted')},
  close:closeSheet,
  goTrain(){go('train')},
  water(el){day().water+=+(el?.dataset?.ml)||250;if(sheet.open)closeSheet();save();render();toast(`Water: ${fmt(day().water)} ml`)},
@@ -943,6 +953,13 @@ new MutationObserver(ms=>{if(S?.profile?.lang!=='hi')return;for(const m of ms)fo
 const render0=render;
 render=function(){document.documentElement.lang=S.profile?.lang==='hi'?'hi':'en';render0();if(S.profile?.lang==='hi')trNode($('#tabs'))};
 /* cards */
+function famCard(){
+ if(S.sample)return '';
+ const P=FAM.people;
+ return `<div class="card"><div class="head"><h2>Family</h2><span class="muted">${P.length} ${P.length===1?'person':'people'}</span></div><p class="muted">Each person has their own log, targets, plans and coach chat. Add only adults (18 or over) who have agreed to it. Your choice of person is remembered on each device.</p>
+ <div class="list">${P.map(p=>`<div><span><b>${esc(famName(p))}</b>${p.id===who?' <span class="pill good">viewing</span>':''}${p.id==='me'?'<span class="muted" style="display:block">Main profile</span>':''}</span><span class="row" style="flex-wrap:nowrap">${p.id===who?'':`<button class="btn sm" data-act="famGo" data-id="${esc(p.id)}">Switch</button>`}${p.id==='me'?'':`<button class="btn sm ghost icon" data-act="famDel" data-id="${esc(p.id)}" aria-label="Remove ${esc(famName(p))}">${I.trash}</button>`}</span></div>`).join('')}</div>
+ ${P.length<8?`<div class="composer" style="margin-top:10px"><input id="famN" placeholder="Name, e.g. Amma" maxlength="40" autocomplete="off"><button class="btn pri" style="width:auto;padding:0 18px" data-act="famAdd">Add</button></div>`:'<p class="muted" style="margin-top:8px">Up to 8 people.</p>'}</div>`;
+}
 function healthCard(){
  const p=S.profile,M=[['diabetes','Diabetes-friendly','Carbs held near 50% with protein at least 20% (the ICMR-INDIAB 2023 pattern), a carb budget for each meal and lower-GI swaps.'],['pcos','PCOS','Carbs held near 40% with more protein, and lower-GI swaps. Strength training 2 to 3 times a week helps.'],['thyroid','Thyroid','Targets stay the same. Take your thyroid tablet the way your doctor told you; soy, calcium and iron supplements can lower absorption, so keep them a few hours apart.']];
  return `<div class="card"><h2 style="margin-bottom:6px">Health modes and language</h2><p class="muted">Turn on what applies. These guide your targets, food search and Claude's advice. They don't replace your doctor's advice.</p>
@@ -975,6 +992,10 @@ Object.assign(A,{
    r.onend=()=>{vtOn(false);vt=null;srOn=null};r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed')toast(NOVOICE)};
    r.start();srOn=r;vtOn(true)}catch{vt=null;toast(NOVOICE)}
  },
+ famGo(el){famSwitch(el.dataset.id).then(()=>toast('Now viewing '+famName({id:who})))},
+ async famAdd(){const n=($('#famN')?.value||'').trim().slice(0,40);if(!n)return toast('Enter their name');if(FAM.people.length>=8)return toast('Up to 8 people');if(FAM.people.some(p=>famName(p).toLowerCase()===n.toLowerCase()))return toast('That name is already in your family list');let id='';while(!id||FAM.people.some(p=>p.id===id))id=Math.random().toString(36).replace(/[^a-z0-9]/g,'').slice(0,6);FAM.people.push({id,name:n});famSave();await famSwitch(id);S.profile.name=n;S.targets=calcTargets(S.profile);save();render();A.setup()},
+ famDel(el){famDelId=el.dataset.id;confirmBox(`Remove ${famName(FAM.people.find(p=>p.id===famDelId)||{})} and delete everything saved about them: profile, logs, plans, measurements and coach chat? This cannot be undone. Download a backup from their profile first if they might want it.`,'Remove and delete','famDel2')},
+ async famDel2(){const id=famDelId,n=famName(FAM.people.find(p=>p.id===id)||{});closeSheet();await famRemove(id);famDelId=null;render();toast(n+' was removed')},
  hmode(el){const k=el.dataset.k;S.profile.modes={...S.profile.modes,[k]:!mode(k)};S.targets=calcTargets(S.profile);save();render()},
  cues(){S.profile.cues=!S.profile.cues;save();render();if(S.profile.cues){ttsOff=false;say(S.profile.lang==='hi'?'आवाज़ वाले निर्देश चालू।':'Voice cues on.')}},
  useProg(el){const g=PROGS[+el.dataset.i];S.plans.workout=JSON.parse(JSON.stringify(g));planDay=0;S.profile.daysPerWeek=g.days.length;save();render();toast('Plan set: '+g.name)},

@@ -280,11 +280,11 @@ def extract_json(text):
     return json.loads(text[start : end + 1])
 
 
-def run_skill(skill, payload):
+def run_skill(skill, payload, pid="me"):
     if skill not in SKILLS:
         raise SkillError("unknown_skill", f"Unknown skill: {skill}")
     spec = SKILLS[skill]
-    state = load_state()
+    state = load_state(pid)
     parts = [GUARD, ""]
     for name in USES.get(skill, []):
         _, body = skill_doc(name)
@@ -380,21 +380,44 @@ def run_skill(skill, payload):
 # Storage
 # --------------------------------------------------------------------------
 
-def load_state():
+PEOPLE_DIR = DATA_DIR / "people"
+FAMILY_FILE = DATA_DIR / "family.json"
+PID_RE = re.compile(r"^[a-z0-9]{1,12}$")
+
+
+def state_file(pid="me"):
+    """The main profile keeps data/state.json; each family member gets data/people/<id>.json."""
+    if pid in (None, "", "me"):
+        return DATA_FILE
+    if not PID_RE.match(pid):
+        raise SkillError("bad_input", "Unknown family member.")
+    return PEOPLE_DIR / f"{pid}.json"
+
+
+def read_json_file(path, default):
     with LOCK:
-        if DATA_FILE.exists():
+        if path.exists():
             try:
-                return json.loads(DATA_FILE.read_text(encoding="utf-8"))
+                return json.loads(path.read_text(encoding="utf-8"))
             except json.JSONDecodeError:
                 pass
-    return {}
+    return default
 
 
-def save_state(state):
+def write_json_file(path, data):
     with LOCK:
-        tmp = DATA_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, DATA_FILE)
+        path.parent.mkdir(exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, path)
+
+
+def load_state(pid="me"):
+    return read_json_file(state_file(pid), {})
+
+
+def save_state(state, pid="me"):
+    write_json_file(state_file(pid), state)
 
 
 # --------------------------------------------------------------------------
@@ -450,7 +473,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/foods.json":
             return self.send(200, (STATIC / "foods.json").read_bytes())
         if path == "/api/state":
-            return self.send(200, load_state())
+            try:
+                return self.send(200, load_state(self.pid()))
+            except SkillError as e:
+                return self.send(400, {"ok": False, "error": e.message})
+        if path == "/api/family":
+            return self.send(200, read_json_file(FAMILY_FILE, {"people": [{"id": "me", "name": ""}]}))
         if path == "/api/status":
             return self.send(200, {"claude_cli": Path(CLAUDE).exists(), "lan": LAN, "features": list(SKILLS), "skills": installed_skills()})
         self.send(404, {"ok": False, "error": "Not found"})
@@ -458,13 +486,39 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         if not self.authorised():
             return self.send(403, {"ok": False, "error": "Forbidden"})
-        if urlparse(self.path).path != "/api/state":
+        path = urlparse(self.path).path
+        if path not in ("/api/state", "/api/family"):
             return self.send(404, {"ok": False})
         try:
-            save_state(self.read_json())
+            if path == "/api/family":
+                fam = self.read_json()
+                people = [p for p in fam.get("people", []) if isinstance(p, dict) and (p.get("id") == "me" or PID_RE.match(str(p.get("id", ""))))]
+                write_json_file(FAMILY_FILE, {"people": [{"id": p["id"], "name": str(p.get("name", ""))[:40]} for p in people][:8]})
+                return self.send(200, {"ok": True})
+            save_state(self.read_json(), self.pid())
             self.send(200, {"ok": True})
         except Exception as e:  # noqa: BLE001
             self.send(400, {"ok": False, "error": str(e)})
+
+    def pid(self):
+        return parse_qs(urlparse(self.path).query).get("p", ["me"])[0]
+
+    def do_DELETE(self):
+        if not self.authorised():
+            return self.send(403, {"ok": False, "error": "Forbidden"})
+        if urlparse(self.path).path != "/api/state":
+            return self.send(404, {"ok": False})
+        pid = self.pid()
+        if pid == "me":
+            return self.send(400, {"ok": False, "error": "The main profile can't be removed."})
+        try:
+            f = state_file(pid)
+            with LOCK:
+                if f.exists():
+                    f.unlink()
+            self.send(200, {"ok": True})
+        except SkillError as e:
+            self.send(400, {"ok": False, "error": e.message})
 
     def do_POST(self):
         if not self.authorised():
@@ -474,7 +528,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, {"ok": False})
         skill = path.rsplit("/", 1)[-1]
         try:
-            self.send(200, run_skill(skill, self.read_json()))
+            self.send(200, run_skill(skill, self.read_json(), self.pid()))
         except SkillError as e:
             self.send(200, {"ok": False, "code": e.code, "error": e.message})
         except Exception as e:  # noqa: BLE001
