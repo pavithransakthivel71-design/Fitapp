@@ -10,6 +10,10 @@ A local gym, health and diet app. It runs on your own PC at `http://127.0.0.1:87
 - **Portions as pictures.** Katori, ladle, large bowl, glass and roti sizes are drawn to scale, and the food sheet shows how the portion fills your protein katori before you add it.
 - Colours: marigold, plum, kumkum red and indigo. Type: Yatra One headings and Hind text, both with Devanagari. Light and dark themes.
 
+## Measuring food by weight
+
+When you add a food you can measure it by **Portion**, **Grams** or **Ounces** (for drinks: ml or fl oz). Every food in the list has a serving weight. 231 foods state it in their serving size. For the other 183 (things like "1 samosa" or "1 plate") it is a typical estimate, and the app says "About 1 serving = …" so you know. The app remembers the last way you measured.
+
 ## Features
 
 - **Today:** calories-left ring and macro bars, a week navigator for viewing or editing past days, a daily health score (calories, protein, water, steps, sleep, activity), intermittent fasting timer (12:12 to 18:6) with streaks, daily habit checklist with streaks, water, sleep and steps against your goals.

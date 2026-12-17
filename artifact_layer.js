@@ -112,7 +112,7 @@ async function load(){
  loaded=true;
  await flush();
  go(location.hash.slice(1)||'today');
- fetch('foods.json').then(r=>r.json()).then(a=>{FOODS=a.map(x=>({n:x[0],s:x[1],k:x[2],p:x[3],c:x[4],f:x[5],cat:x[6],r:x[7],t:x[8],u:x[9]}))}).catch(()=>{});
+ fetch('foods.json').then(r=>r.json()).then(a=>{FOODS=a.map(x=>({n:x[0],s:x[1],k:x[2],p:x[3],c:x[4],f:x[5],cat:x[6],r:x[7],t:x[8],u:x[9],w:x[10]}))}).catch(()=>{});
 }
 function save(){if(S.sample)return;famSync();clearTimeout(saveT);saveT=setTimeout(flush,600)}
 /* save at once when the app is hidden or closed, so a change made just before leaving is not lost */
