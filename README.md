@@ -2,6 +2,14 @@
 
 A local gym, health and diet app. It runs on your own PC at `http://127.0.0.1:8765`, keeps your data on that PC, and uses the Claude Code CLI on the same PC for its AI features. That means it uses your own Claude login, with no API key.
 
+## Look and feel
+
+- **Your thali (Today).** A steel thali whose three katoris fill as you eat: protein (dal), carbs (rice) and fat (ghee). Calories left sit in the middle. A katori that overflows gets a red rim.
+- **Your day so far.** A sun path from 5 am to 11 pm with your meal times, where you are now, and the fasting window when a fast is running.
+- **The run chase.** Each day is an over of six balls, one for each part of the day score: food, protein, water, steps, sleep and move. Goal hit = 4, halfway = 1, beating your 4-week best for protein, water or steps = 6. Each week is a chase against a target that starts at 100 and goes up by 5 after every week you win. Tap **See your innings** for the ball-by-ball week, weeks won–lost, best over and sixes.
+- **Portions as pictures.** Katori, ladle, large bowl, glass and roti sizes are drawn to scale, and the food sheet shows how the portion fills your protein katori before you add it.
+- Colours: marigold, plum, kumkum red and indigo. Type: Yatra One headings and Hind text, both with Devanagari. Light and dark themes.
+
 ## Features
 
 - **Today:** calories-left ring and macro bars, a week navigator for viewing or editing past days, a daily health score (calories, protein, water, steps, sleep, activity), intermittent fasting timer (12:12 to 18:6) with streaks, daily habit checklist with streaks, water, sleep and steps against your goals.

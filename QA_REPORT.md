@@ -12,6 +12,14 @@ Run on 17 December 2026 against the version in this commit.
 | AI features | Real Claude through the PC edition, with a throwaway test person | 10 |
 | PC edition (local server) | Smoke check after the fixes: search, workouts, demo, console errors | — |
 
+## Run 3: new look (17 December 2026, app version 2026.12.17.2)
+
+After the redesign (thali, day path, run chase, portion pictures, new colours and fonts), the automated suite was re-run on the phone edition from a clean start: **151 of 151 pass** (setup, food search, logging, fasting, workouts, cardio, security, accessibility at 375 px and 320 px, Hindi). The new Innings screen was also checked at 320 px: no sideways scrolling, every button named, no tap target under 24 px.
+
+- Two workout checks (W01, and the Bench press step before W07) read saved data at exactly 0.6 s, the same as the phone edition's save delay, and failed on that race. Saving itself measured 0.66 s, unchanged. The checks now wait 1 s; this is a test fix, not an app change.
+- Not re-run: the two-device sync checks, the problem-log checks P01–P21 and the real-Claude cases A01–A09. The redesign does not touch storage, sync, the problem log or the AI calls.
+- Not checked: the PC edition in a browser (it uses the same screen code), and a real phone.
+
 ## Defects found and fixed
 
 | # | Defect | Found by | Fix |
