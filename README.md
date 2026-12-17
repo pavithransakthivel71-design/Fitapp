@@ -130,3 +130,13 @@ Other changes:
 - Food search understands spelling variants (dosai, idly, chapathi, dahi, chaas, biriyani, panner and more).
 - Cricket and badminton are now cardio options.
 - Pop-ups appear above the tab bar, so they no longer cover the calories number.
+
+## Problem log
+
+While you use IronFuel, problems are logged so they can be fixed:
+
+- **Automatic:** app errors, failed saves, account data that didn't load, and failed Claude requests. Repeats of the same problem are grouped with a count. The first error in a minute shows a pop-up with **Add a note**.
+- **Your own:** tap **Report a problem** at the bottom of any screen. Pick what kind (didn't work, wrong number, looks wrong, idea), then type or speak what happened. The screen you were on is recorded.
+- **Where it's kept:** in the Claude edition, one `issues` document in your account, shared by all family profiles and synced across devices. Problems logged while offline are kept on the device and added later. In the PC edition, it's `data/issues.json` (never committed).
+- **What's in it:** time, kind, message, your note, screen, app version and device type (for example "Android · 375×812"). Never food, weight or health data.
+- **Me → Problem log** lists open problems. From there you can **Copy**, **Download**, or **Mark all fixed** (fixed ones stay in the log, hidden). To get them fixed, ask Claude Code to check your problem log.

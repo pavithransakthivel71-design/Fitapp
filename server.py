@@ -382,6 +382,7 @@ def run_skill(skill, payload, pid="me"):
 
 PEOPLE_DIR = DATA_DIR / "people"
 FAMILY_FILE = DATA_DIR / "family.json"
+ISSUES_FILE = DATA_DIR / "issues.json"
 PID_RE = re.compile(r"^[a-z0-9]{1,12}$")
 
 
@@ -477,6 +478,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, load_state(self.pid()))
             except SkillError as e:
                 return self.send(400, {"ok": False, "error": e.message})
+        if path == "/api/issues":
+            return self.send(200, read_json_file(ISSUES_FILE, []))
         if path == "/api/family":
             return self.send(200, read_json_file(FAMILY_FILE, {"people": [{"id": "me", "name": ""}]}))
         if path == "/api/status":
@@ -487,9 +490,15 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorised():
             return self.send(403, {"ok": False, "error": "Forbidden"})
         path = urlparse(self.path).path
-        if path not in ("/api/state", "/api/family"):
+        if path not in ("/api/state", "/api/family", "/api/issues"):
             return self.send(404, {"ok": False})
         try:
+            if path == "/api/issues":
+                items = self.read_json()
+                if not isinstance(items, list):
+                    raise ValueError("Expected a list")
+                write_json_file(ISSUES_FILE, [i for i in items if isinstance(i, dict)][-200:])
+                return self.send(200, {"ok": True})
             if path == "/api/family":
                 fam = self.read_json()
                 people = [p for p in fam.get("people", []) if isinstance(p, dict) and (p.get("id") == "me" or PID_RE.match(str(p.get("id", ""))))]
