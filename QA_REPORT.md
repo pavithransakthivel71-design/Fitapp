@@ -20,6 +20,16 @@ After the redesign (thali, day path, run chase, portion pictures, new colours an
 - Not re-run: the two-device sync checks, the problem-log checks P01–P21 and the real-Claude cases A01–A09. The redesign does not touch storage, sync, the problem log or the AI calls.
 - Not checked: the PC edition in a browser (it uses the same screen code), and a real phone.
 
+### Release review (2026.12.17.3)
+
+Code review of the new look before release found three problems, now fixed:
+
+- Opening a past day creates an empty record, so just browsing old weeks counted them as lost chases. A day now counts only when something was logged.
+- If a fast ran past its goal, the day path drew the fast up to the goal time and said it "ends" at a time already passed. It now runs to now and says the goal is reached.
+- A food target of 0 would have drawn a broken katori. It now shows empty.
+
+Full suite re-run on the phone edition: 151/151 pass. Browsing a day five weeks back left "Weeks won–lost" unchanged. The past-goal fast was not tested directly (it needs a fast older than its goal).
+
 ## Defects found and fixed
 
 | # | Defect | Found by | Fix |
